@@ -5093,12 +5093,11 @@ class WaldenGolfProvider(ReservationProvider):
     def _flush_pre_window_sheet(self, context: str) -> None:
         """Upload the held sheet, if a failed morning made it worth having.
 
-        Stored but never echoed. :meth:`_capture_response_artifact` logs the
-        first 1000 characters of its markup's visible text, which on a tee sheet
-        is other members' names - the same ones
-        :meth:`_extract_bookers_from_slot` reads deliberately. Application logs
-        are a far wider audience than the artifact bucket, so this path logs the
-        size and the URI and puts the sheet itself only in storage.
+        Stored but never echoed. A tee sheet names other members - the same
+        names :meth:`_extract_bookers_from_slot` reads deliberately - and
+        application logs are a far wider audience than the artifact bucket, so
+        this path logs the size and the URI and puts the sheet itself only in
+        storage. :meth:`_capture_response_artifact` follows the same rule (#143).
         """
         sheet = self._pre_window_sheet
         if not sheet:
@@ -5482,19 +5481,27 @@ class WaldenGolfProvider(ReservationProvider):
         _capture_diagnostic_info photographs the browser, which on this path is
         still showing the pre-booking tee sheet - it cannot explain a response
         the browser never received. The response is the only account of what the
-        server did, so it is logged as a text excerpt and stored on its own.
+        server did, so it is stored on its own.
+
+        The log carries the context, the size and the storage URI, never the
+        text (#143). A response on these paths is usually a PrimeFaces partial
+        update of the tee sheet, and a tee sheet names the members holding each
+        slot - the names :meth:`_extract_bookers_from_slot` reads on purpose.
+        Application logs are a far wider audience than the artifact bucket, so
+        the markup goes only to storage, as :meth:`_flush_pre_window_sheet` does.
         """
         if not markup:
             return
 
-        try:
-            excerpt = visible_text(markup)[:1000]
-        except Exception as e:  # noqa: BLE001 - diagnostics must not fail a booking
-            excerpt = f"<unparseable: {e}>"
-        logger.error("DIRECT_HTTP: %s - response text: %r", context, excerpt)
+        size = len(markup.encode("utf-8", errors="replace"))
+        logger.error("DIRECT_HTTP: %s - response of %d bytes", context, size)
 
         bucket_name = os.getenv("DEBUG_ARTIFACTS_BUCKET")
         if not bucket_name:
+            logger.info(
+                "DIRECT_HTTP: %s response not stored: DEBUG_ARTIFACTS_BUCKET is unset",
+                context,
+            )
             return
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -5505,7 +5512,7 @@ class WaldenGolfProvider(ReservationProvider):
                 content_type="text/html; charset=utf-8",
                 data=markup.encode("utf-8", errors="replace"),
             )
-            logger.info(f"Saved direct-HTTP response to {uri}")
+            logger.info("DIRECT_HTTP: Saved the %s response (%d bytes) to %s", context, size, uri)
         except Exception as e:  # noqa: BLE001 - see above
             logger.warning(f"Failed to upload direct-HTTP response artifact: {e}")
 
