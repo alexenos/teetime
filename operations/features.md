@@ -14,12 +14,15 @@ decision.
 
 | Status | What the Routine does with it |
 |---|---|
-| `live` | nothing; never a finding |
-| `experimental` | nothing; never a finding |
-| `deprecated` | files an issue if its paths still exist; no fix |
-| `removable` | eligible for a removal PR |
+| `live` | never a `td:legacy-feature` finding; other categories file and fix debt here |
+| `experimental` | never a `td:legacy-feature` finding; other categories file and fix debt here |
+| `deprecated` | files a `td:legacy-feature` issue if its paths still exist; no fix. Other categories neither file nor fix debt on its paths |
+| `removable` | eligible for a removal PR. Other categories neither file nor fix debt on its paths |
 | `planned` | code for it is a question, not a finding |
 | `removed` | lives in the Removed table, not the feature tables; files an issue if code reappears at its paths |
+
+Debt is worked only on `live` and `experimental` features (maintainer, 2026-11-29;
+`operations/routines/tech-debt.md`, "Debt is worked only on active features").
 
 No feature row below is `removable`. Two are `deprecated` (decided 2026-10-15), and what
 would make them `removable` is written in their notes.

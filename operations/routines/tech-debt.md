@@ -124,6 +124,36 @@ These are hypotheses, not findings: the Discord provider and gateway, the Twilio
 and SMS paths, the Gemini service, and the browser-driven `walden_provider`
 alongside the HTTP booker.
 
+### Debt is worked only on active features
+
+**Decided by the maintainer on 2026-11-29**, after #509 justified a broad except
+in `twilio_provider.py`, a file #178 is going to delete: work spent on a feature
+that is being removed is work thrown away.
+
+A finding is **on a retiring feature** when its location is inside the paths of a
+manifest row whose Status is `deprecated` or `removable`, or of a row in the
+Removed table. Where a row names part of a shared file (the Twilio routes in
+`app/api/webhooks.py`, the `twilio_*` settings in `app/config.py`), only that part
+counts; the rest of the file belongs to its own row. A row whose Decided cell says
+`proposed` is not a decision, so its code is treated as active until the
+maintainer dates it.
+
+- **Scan.** Every category except `td:legacy-feature` skips a finding on a retiring
+  feature: no issue is filed. The ledger counts it per category as
+  `skipped_retiring`, so a skipped finding is distinguishable from no finding.
+  `td:legacy-feature` still runs against those rows, because it is how the
+  manifest tracks what is left to remove.
+- **Fix.** An open issue on a retiring feature is not eligible, whatever its
+  category and age, with one exception: a `td:legacy-feature` issue for a
+  `removable` feature, which is the removal PR itself. This holds even when
+  nothing else is eligible; then the run records `fix.skipped: "no_candidate"`.
+- **Issues already open** on a retiring feature stay open. The run does not
+  close them (it may not close an issue it did not file); the removal PR that
+  deletes the code is what closes them, or the maintainer.
+
+Active means `live` or `experimental`. `planned` code is a question, not a
+finding, as above.
+
 ### The coverage ratchet
 
 `operations/coverage-ratchet.txt` holds the number of uncovered statements plus
@@ -179,7 +209,10 @@ in a comment on the issue before touching code.
 2. Among those, oldest first, so the backlog does not only grow.
 3. `td:code-quality` goes last: take one only when nothing else is eligible.
    `td:legacy-feature` is eligible only for a `removable` feature.
-4. **Deprioritize, but do not forbid,** anything in the sensitive areas below.
+4. **Only active features.** An issue on a retiring feature is not eligible
+   (§ Debt is worked only on active features). This is a rule, not a preference:
+   it applies even when nothing else is open.
+5. **Deprioritize, but do not forbid,** anything in the sensitive areas below.
    Skip one only if an alternative exists; if nothing else is open, it may be
    chosen, and the PR says so.
 
@@ -192,7 +225,7 @@ off-limits:
 - credential, KMS and encryption code
 - anything the 06:28 CT race executes
 
-If every open issue is blocked, capped, or already has a PR, the run fixes nothing
+If every open issue is blocked, capped, on a retiring feature, or already has a PR, the run fixes nothing
 and says why in the ledger.
 
 ## The PR cap
@@ -470,6 +503,8 @@ not real runs.
 `ok` describes the run. A run that scanned honestly and found nothing is
 `ok: true`, and so is a run that fixed nothing because nothing was eligible. A
 category with `ran: false` and `reason: "no_manifest"` or `"no_coverage_data"` is skipped, not failed. A
+category may also carry `skipped_retiring`: the findings it did not file because
+they are on a retiring feature, counted in `found` and not in `filed`. A
 run whose check covered zero files, whose name check could not run,
 or whose PR failed its own pre-push command and was opened anyway is `ok: false`
 with a note. `fix.skipped` is `null` when a fix was opened, otherwise one of
@@ -866,9 +901,9 @@ Step 1 - set up. Get today's date with TZ=America/Chicago date. Run bash scripts
 
 Step 2 - read the backlog. List every issue labelled tech-debt, open and closed, with bodies, and extract the fingerprint from each body. Use no date window: a wontfix closed long ago must still suppress a refile. This is your dedup set and your fix pool. Then list PRs labelled tech-debt and count, cumulatively, how many are merged, closed without merging, or open.
 
-Step 3 - scan. For each category in the spec, run its checks and record how many files each covered and how many findings it produced. A check that covered zero files failed; say so and mark the run ok false. For each finding compute its fingerprint, category:path:identifier with no line number, and compare it with the fingerprints from Step 2. Skip it if the matching issue is open, or closed wontfix. If the matching issue is closed as completed and the finding is still present, file a new issue that links the old one. Otherwise file one issue, after the name check, with the tech-debt label and one td: category label. The body must give the location, the command or comparison that produced the finding, why it is debt, a suggested fix, which sensitive area it touches if any, what you verified and what you did not, and end with the fingerprint as an HTML comment. For td:legacy-feature, read operations/features.md. If it does not exist, record ran false with reason no_manifest and skip the category; that is not a failure. Never decide a feature is abandoned yourself: classify against the manifest, and state any no-callers observation as a hypothesis with the search that produced it. For td:code-quality, name the measurable signal and the concrete simpler form, and file at most 3 per run. Do not file more than 15 issues in one run; if there are more, file the 15 most clearly supported and say how many remain in the ledger note. Filing nothing is a valid outcome: do not invent findings to have something to report.
+Step 3 - scan. For each category in the spec, run its checks and record how many files each covered and how many findings it produced. A check that covered zero files failed; say so and mark the run ok false. For each finding compute its fingerprint, category:path:identifier with no line number, and compare it with the fingerprints from Step 2. Skip it if the matching issue is open, or closed wontfix. If the matching issue is closed as completed and the finding is still present, file a new issue that links the old one. Otherwise file one issue, after the name check, with the tech-debt label and one td: category label. The body must give the location, the command or comparison that produced the finding, why it is debt, a suggested fix, which sensitive area it touches if any, what you verified and what you did not, and end with the fingerprint as an HTML comment. Read operations/features.md before filing. A finding is on a retiring feature when its location is inside the paths of a row whose Status is deprecated or removable, or of a row in the Removed table, and that row is dated rather than proposed; where a row names only part of a shared file, only that part counts. In every category except td:legacy-feature, do not file a finding on a retiring feature: count it as skipped_retiring for that category in the ledger. For td:legacy-feature, if the manifest does not exist, record ran false with reason no_manifest and skip the category; that is not a failure. Never decide a feature is abandoned yourself: classify against the manifest, and state any no-callers observation as a hypothesis with the search that produced it. For td:code-quality, name the measurable signal and the concrete simpler form, and file at most 3 per run. Do not file more than 15 issues in one run; if there are more, file the 15 most clearly supported and say how many remain in the ledger note. Filing nothing is a valid outcome: do not invent findings to have something to report.
 
-Step 4 - fix, if clear. Count open PRs labelled tech-debt. If there are 3 or more, fix nothing and record skipped as cap. Otherwise consider every open tech-debt issue except those labelled wontfix or td:blocked or that already have an open PR. Prefer small, self-contained issues the existing tests, ruff and mypy can verify; among those, oldest first. Take a td:code-quality issue only if nothing else is eligible, and a td:legacy-feature issue only if the manifest marks the feature removable. If nothing is eligible, fix nothing and record skipped as no_candidate; do not open a PR to have something to show. Deprioritize issues in the sensitive areas the spec lists, but do not refuse them if nothing else is open, and say so in the PR. Comment on the chosen issue saying why you chose it. Make a branch named tech-debt/<issue number>-<short slug>, preserve behavior, and make the change.
+Step 4 - fix, if clear. Count open PRs labelled tech-debt. If there are 3 or more, fix nothing and record skipped as cap. Otherwise consider every open tech-debt issue except those labelled wontfix or td:blocked, those that already have an open PR, and those on a retiring feature as Step 3 defines it, unless it is a td:legacy-feature issue for a feature the manifest marks removable. Never take an issue on a retiring feature to have something to fix. Prefer small, self-contained issues the existing tests, ruff and mypy can verify; among those, oldest first. Take a td:code-quality issue only if nothing else is eligible, and a td:legacy-feature issue only if the manifest marks the feature removable. If nothing is eligible, fix nothing and record skipped as no_candidate; do not open a PR to have something to show. Deprioritize issues in the sensitive areas the spec lists, but do not refuse them if nothing else is open, and say so in the PR. Comment on the chosen issue saying why you chose it. Make a branch named tech-debt/<issue number>-<short slug>, preserve behavior, and make the change.
 
 Run the full pre-push command and quote its result: poetry run pytest -q, poetry run ruff check ., poetry run ruff format --check ., poetry run mypy app, all of them. If any fails, do not open the PR; record skipped as check_failed. CI also fails the Check coverage ratchet step when the count of uncovered code is more than 5 above or below operations/coverage-ratchet.txt; Step 4a says what to do about that after the PR is open.
 
@@ -948,6 +983,7 @@ before the first scheduled fire, Saturday 2026-10-10 04:00 CDT (09:00Z).**
 | 8 | Labels | Automatic: the Routine creates any that are missing at the start of each run |
 | 9 | `operations/features.md`, the feature manifest. Without it `td:legacy-feature` is skipped, which is allowed, so this does not block deploying | **Drafted 2026-10-15 (#287).** **You** decide each status: **Confirmed 2026-10-18:** every row carries the date you confirmed it; a row a session adds later says `proposed` until you date it |
 | 10 | Watch the first run, Saturday 2026-10-10 at 04:00 CDT. It is the first test of: GitHub write access, the 15-issue cap, the name check, the session summary, and whether a Routine session can schedule a wake-up for a CodeRabbit retry | **You** (Claude can review the result) |
+| 11 | After the 2026-11-29 rule (§ Debt is worked only on active features) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file. The prompt contains no paired asterisks | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt's Step 3 and Step 4 do not state the rule. The run reads this file first, and the prompt says the spec governs where the prompt is silent, but Step 4 lists its exclusions explicitly, so whether a run applies the rule before the paste is not established |
 
 ### Deploying the Tuesday run
 
