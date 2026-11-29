@@ -5052,9 +5052,10 @@ class WaldenGolfProvider(ReservationProvider):
         """Record the refreshed tee sheet a failed Reserve was fired against.
 
         Only the direct path produces one, and only when a refresh landed. The
-        excerpt this logs is the useful half: the club's "Booking Starts In"
-        counter, if it was still running, sits near the top of the sheet's
-        visible text and is what says the window had not opened yet.
+        sheet goes to storage and only its size to the log (#143). The club's
+        "Booking Starts In" counter, which is what says the window had not opened
+        yet, reaches the log separately as ``countdown=<N>s`` in the booking
+        timing summary (``viewRefreshCountdownS``).
         """
         refresh_markup = chain_result.get("refreshMarkup")
         if not refresh_markup:
@@ -5493,7 +5494,8 @@ class WaldenGolfProvider(ReservationProvider):
         if not markup:
             return
 
-        size = len(markup.encode("utf-8", errors="replace"))
+        data = markup.encode("utf-8", errors="replace")
+        size = len(data)
         logger.error("DIRECT_HTTP: %s - response of %d bytes", context, size)
 
         bucket_name = os.getenv("DEBUG_ARTIFACTS_BUCKET")
@@ -5510,11 +5512,16 @@ class WaldenGolfProvider(ReservationProvider):
                 bucket_name=bucket_name,
                 object_name=f"walden/{context}/{timestamp}/direct_http_response.html",
                 content_type="text/html; charset=utf-8",
-                data=markup.encode("utf-8", errors="replace"),
+                data=data,
             )
             logger.info("DIRECT_HTTP: Saved the %s response (%d bytes) to %s", context, size, uri)
         except Exception as e:  # noqa: BLE001 - see above
-            logger.warning(f"Failed to upload direct-HTTP response artifact: {e}")
+            logger.warning(
+                "DIRECT_HTTP: %s response (%d bytes) not recorded anywhere - upload failed: %s",
+                context,
+                size,
+                e,
+            )
 
     def _upload_bytes_to_gcs(
         self, *, bucket_name: str, object_name: str, content_type: str, data: bytes

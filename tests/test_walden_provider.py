@@ -2176,6 +2176,26 @@ class TestResponseArtifactLogging:
         assert "DEBUG_ARTIFACTS_BUCKET is unset" in logged
         up.assert_not_called()
 
+    def test_failed_upload_says_the_response_was_not_recorded(
+        self,
+        provider: WaldenGolfProvider,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """With the excerpt gone, a failed upload leaves nothing; the log says so."""
+        monkeypatch.setenv("DEBUG_ARTIFACTS_BUCKET", "artifacts")
+
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch.object(provider, "_upload_bytes_to_gcs", side_effect=RuntimeError("denied")),
+        ):
+            provider._capture_response_artifact("direct_http_blocked_reserve_sent", self.PARTIAL)
+
+        logged = "\n".join(caplog.messages)
+        assert "Placeholder Booker" not in logged
+        assert "not recorded anywhere" in logged
+        assert "denied" in logged
+
     def test_empty_markup_logs_nothing(
         self, provider: WaldenGolfProvider, caplog: pytest.LogCaptureFixture
     ) -> None:
