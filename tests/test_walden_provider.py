@@ -2038,8 +2038,7 @@ class TestPreWindowSheetCapture:
     ) -> None:
         """A tee sheet names other members, and logs are a wider audience.
 
-        _capture_response_artifact echoes the first 1000 characters of its
-        markup's visible text, which is why the sheet does not go through it.
+        The size and the URI go to the log; the sheet goes only to storage.
         """
         sheet = "<html><body><div>07:52 AM</div><div>Reserved by Jane Q. Member</div></body></html>"
         provider._pre_window_sheet = sheet
@@ -2114,6 +2113,96 @@ class TestPreWindowSheetCapture:
 
         assert provider._pre_window_sheet is None
         assert any("Could not read the pre-window tee sheet" in m for m in caplog.messages)
+
+
+class TestResponseArtifactLogging:
+    """A direct-HTTP response is stored, and only its size reaches the log (#143).
+
+    The failure paths capture PrimeFaces partial updates of the tee sheet, which
+    start with slot rows, so the first 1000 characters of their text used to
+    land other members' names in application logs.
+    """
+
+    PARTIAL = (
+        '<?xml version="1.0" encoding="UTF-8"?><partial-response><changes>'
+        '<update id="teeTimes"><![CDATA[<div class="slot"><span>07:52 AM</span>'
+        "<span>Reserved by Placeholder Booker</span></div>]]></update>"
+        "</changes></partial-response>"
+    )
+
+    def test_names_and_markup_stay_out_of_the_log(
+        self,
+        provider: WaldenGolfProvider,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setenv("DEBUG_ARTIFACTS_BUCKET", "artifacts")
+
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch.object(provider, "_upload_bytes_to_gcs", return_value="gs://x/r.html") as up,
+        ):
+            provider._capture_response_artifact("direct_http_blocked_reserve_sent", self.PARTIAL)
+
+        logged = "\n".join(caplog.messages)
+        assert "Placeholder Booker" not in logged
+        assert "07:52" not in logged
+        assert "<span>" not in logged
+        assert "CDATA" not in logged
+        # What a post-mortem needs from the log: which path, how big, and where.
+        assert "direct_http_blocked_reserve_sent" in logged
+        assert f"{len(self.PARTIAL.encode())} bytes" in logged
+        assert "gs://x/r.html" in logged
+        # The markup itself still goes to the bucket, whole.
+        assert up.call_args.kwargs["data"] == self.PARTIAL.encode()
+
+    def test_no_bucket_reports_the_size_and_not_the_text(
+        self,
+        provider: WaldenGolfProvider,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.delenv("DEBUG_ARTIFACTS_BUCKET", raising=False)
+
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch.object(provider, "_upload_bytes_to_gcs") as up,
+        ):
+            provider._capture_response_artifact("direct_http_verify_failed", self.PARTIAL)
+
+        logged = "\n".join(caplog.messages)
+        assert "Placeholder Booker" not in logged
+        assert f"{len(self.PARTIAL.encode())} bytes" in logged
+        assert "DEBUG_ARTIFACTS_BUCKET is unset" in logged
+        up.assert_not_called()
+
+    def test_failed_upload_says_the_response_was_not_recorded(
+        self,
+        provider: WaldenGolfProvider,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """With the excerpt gone, a failed upload leaves nothing; the log says so."""
+        monkeypatch.setenv("DEBUG_ARTIFACTS_BUCKET", "artifacts")
+
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch.object(provider, "_upload_bytes_to_gcs", side_effect=RuntimeError("denied")),
+        ):
+            provider._capture_response_artifact("direct_http_blocked_reserve_sent", self.PARTIAL)
+
+        logged = "\n".join(caplog.messages)
+        assert "Placeholder Booker" not in logged
+        assert "not recorded anywhere" in logged
+        assert "denied" in logged
+
+    def test_empty_markup_logs_nothing(
+        self, provider: WaldenGolfProvider, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG):
+            provider._capture_response_artifact("direct_http_verify_failed", "")
+
+        assert not any("DIRECT_HTTP" in m for m in caplog.messages)
 
 
 class TestClickSlotByIndexJS:
