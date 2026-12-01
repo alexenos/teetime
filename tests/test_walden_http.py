@@ -2485,21 +2485,27 @@ class TestReportingStaysInTheStatedWindowFrame:
     "sent 0ms, accepted" and could not be compared with any of it.
     """
 
-    def test_offsets_are_measured_from_the_window_not_the_aim(self) -> None:
-        """A run aimed 1030ms late reports 1030, not 0."""
+    def test_offsets_are_measured_from_the_window_not_the_aim(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A run aimed 1030ms late reports 1030, not 0.
+
+        On a ThreadClock, so the wait lands on the aim exactly: on the wall clock
+        a loaded runner overshot by 540ms and failed the bound (#505).
+        """
+        clock = ThreadClock(int(time_module.time() * 1000))
+        monkeypatch.setattr(walden_http, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "sleep_until", clock.sleep_until)
         recorder = PairRecorder([PLAYER_PAGE, ROWS_PAGE, BOOKED_PAGE])
-        aim = window_about_to_open(20)
+        aim = clock.start_ms + 20
         result = sweep_booker(recorder, 0).book(
             1, target_timestamp_ms=aim, window_timestamp_ms=aim - 1030
         )
 
         assert result.success, result.error
-        sent = result.attempt_log[0].sent_ms_past_window
-        assert sent is not None
-        # Wide, because the wait may overshoot; the point is the ~1030 offset is
-        # present at all rather than having been zeroed out by the reframing.
-        assert 950 < sent < 1500
-        assert result.timing["reserveSentAtMs"] > 950
+        assert result.attempt_log[0].sent_ms_past_window == 1030
+        assert result.timing["reserveSentAtMs"] == 1030
 
     def test_without_a_separate_window_the_frame_is_the_target(self) -> None:
         """The pre-existing behaviour, for every caller that passes one instant."""
