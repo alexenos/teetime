@@ -1,12 +1,12 @@
 {
   "sample": false,
-  "generated": "2026-11-30T13:34:58Z",
+  "generated": "2026-12-01T13:35:29Z",
   "definitions": "v1",
   "backfill": {
     "rows": 23,
     "first": "2026-08-13",
     "last": "2026-09-27",
-    "routine_rows": 61,
+    "routine_rows": 62,
     "routine_raced": 17,
     "source": "operations/ledger/backfill/race-report.jsonl"
   },
@@ -40,14 +40,14 @@
   "streak": {
     "available": true,
     "reason": null,
-    "consecutive": 1,
-    "unverified": 1,
-    "total_ok": 119,
+    "consecutive": 3,
+    "unverified": 3,
+    "total_ok": 121,
     "last_failure": "2026-11-29",
     "last_failure_reason": "scoreboard: failed",
     "by_routine": {
-      "race-report": 52,
-      "scoreboard": 0,
+      "race-report": 53,
+      "scoreboard": 1,
       "cost": 1,
       "tech-debt": 4,
       "feature-dev": 6,
@@ -71,7 +71,7 @@
     ],
     "window": {
       "first": "2026-10-01",
-      "last": "2026-11-30"
+      "last": "2026-12-01"
     }
   },
   "cost": {
