@@ -2507,15 +2507,19 @@ class TestReportingStaysInTheStatedWindowFrame:
         assert result.attempt_log[0].sent_ms_past_window == 1030
         assert result.timing["reserveSentAtMs"] == 1030
 
-    def test_without_a_separate_window_the_frame_is_the_target(self) -> None:
+    def test_without_a_separate_window_the_frame_is_the_target(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The pre-existing behaviour, for every caller that passes one instant."""
+        clock = ThreadClock(int(time_module.time() * 1000))
+        monkeypatch.setattr(walden_http, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "sleep_until", clock.sleep_until)
         recorder = PairRecorder([PLAYER_PAGE, ROWS_PAGE, BOOKED_PAGE])
-        result = sweep_booker(recorder, 0).book(1, target_timestamp_ms=window_about_to_open(20))
+        result = sweep_booker(recorder, 0).book(1, target_timestamp_ms=clock.start_ms + 20)
 
         assert result.success, result.error
-        sent = result.attempt_log[0].sent_ms_past_window
-        assert sent is not None
-        assert -50 < sent < 500
+        assert result.attempt_log[0].sent_ms_past_window == 0
 
 
 class TestARungOurOwnLatencyOvershotStillFires:
