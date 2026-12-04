@@ -1,34 +1,34 @@
 {
   "sample": false,
-  "generated": "2026-12-03T13:34:53Z",
+  "generated": "2026-12-04T13:34:26Z",
   "definitions": "v1",
   "backfill": {
     "rows": 23,
     "first": "2026-08-13",
     "last": "2026-09-27",
-    "routine_rows": 64,
-    "routine_raced": 18,
+    "routine_rows": 65,
+    "routine_raced": 19,
     "source": "operations/ledger/backfill/race-report.jsonl"
   },
   "outcome": {
     "all_time": {
-      "mornings": 41,
-      "booked": 54,
+      "mornings": 42,
+      "booked": 55,
       "miss": 8,
-      "exact": 48,
+      "exact": 49,
       "fallback": 6
     },
     "last_4wk": {
       "mornings": 6,
-      "booked": 8,
+      "booked": 7,
       "miss": 1,
-      "exact": 8,
+      "exact": 7,
       "fallback": 0
     },
     "prior_4wk": {
       "mornings": 10,
       "booked": 18,
-      "miss": 1,
+      "miss": 0,
       "exact": 17,
       "fallback": 1
     },
@@ -40,14 +40,14 @@
   "streak": {
     "available": true,
     "reason": null,
-    "consecutive": 8,
-    "unverified": 8,
-    "total_ok": 126,
+    "consecutive": 10,
+    "unverified": 10,
+    "total_ok": 128,
     "last_failure": "2026-11-29",
     "last_failure_reason": "scoreboard: failed",
     "by_routine": {
-      "race-report": 55,
-      "scoreboard": 3,
+      "race-report": 56,
+      "scoreboard": 4,
       "cost": 1,
       "tech-debt": 4,
       "feature-dev": 6,
@@ -71,7 +71,7 @@
     ],
     "window": {
       "first": "2026-10-01",
-      "last": "2026-12-03"
+      "last": "2026-12-04"
     }
   },
   "cost": {
