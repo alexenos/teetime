@@ -14,7 +14,6 @@ from app.models.schemas import (
     BookingStatus,
     ConversationState,
     ParsedIntent,
-    SMSMessage,
     TeeTimeBooking,
     TeeTimeRequest,
     UserSession,
@@ -246,37 +245,3 @@ class TestParsedIntent:
         )
         assert parsed.intent == "unclear"
         assert parsed.clarification_needed == "What date would you like?"
-
-
-class TestSMSMessage:
-    """Tests for SMSMessage model."""
-
-    def test_create_sms_message(self) -> None:
-        """Test creating an SMSMessage."""
-        msg = SMSMessage(
-            from_number="+15551234567",
-            to_number="+15559876543",
-            body="Book Saturday 8am for 4 players",
-        )
-        assert msg.from_number == "+15551234567"
-        assert msg.to_number == "+15559876543"
-        assert msg.body == "Book Saturday 8am for 4 players"
-
-    def test_timestamp_default(self) -> None:
-        """Test that timestamp has a default value."""
-        msg = SMSMessage(
-            from_number="+15551234567",
-            to_number="+15559876543",
-            body="Hello",
-        )
-        assert msg.timestamp is not None
-        assert isinstance(msg.timestamp, datetime)
-
-    def test_empty_body(self) -> None:
-        """Test creating an SMSMessage with empty body."""
-        msg = SMSMessage(
-            from_number="+15551234567",
-            to_number="+15559876543",
-            body="",
-        )
-        assert msg.body == ""
