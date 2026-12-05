@@ -304,22 +304,3 @@ class ParsedIntent(BaseModel):
     # question must pass this through instead, or the member never learns the
     # bot cannot read anything.
     parser_failed: bool = False
-
-
-class SMSMessage(BaseModel):
-    """
-    Represents an SMS message sent or received via Twilio.
-
-    Used for logging and processing SMS communications with users.
-
-    Attributes:
-        from_number: The sender's phone number (E.164 format).
-        to_number: The recipient's phone number (E.164 format).
-        body: The text content of the message.
-        timestamp: When the message was sent/received.
-    """
-
-    from_number: str
-    to_number: str
-    body: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
