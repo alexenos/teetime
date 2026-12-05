@@ -21,8 +21,9 @@ decision.
 | `planned` | code for it is a question, not a finding |
 | `removed` | lives in the Removed table, not the feature tables; files an issue if code reappears at its paths |
 
-No feature row below is `removable`. Two are `deprecated` (decided 2026-10-15), and what
-would make them `removable` is written in their notes.
+No feature row below is `removable`. One is `deprecated` (Discord, decided 2026-10-15), and
+what would make it `removable` is written in its notes. Twilio, the other one deprecated
+that day, is in the Removed table (#178).
 
 ## How the draft was made, and what it does not establish
 
@@ -70,8 +71,7 @@ deployed value can differ from the default (`CLAUDE.md`, "Verify an apply").
 |---|---|---|---|---|---|
 | Telegram channel | How you talk to the bot: message it in plain language to book a tee time and get the result back in the same chat. | `live` | `app/providers/telegram_provider.py`, `app/services/telegram_members.py`, `/webhooks/telegram` in `app/api/webhooks.py` | 2026-10-18 | `messaging_channel` and `telegram_enabled` both default to Telegram / on |
 | Message parsing (Gemini) | Lets you write what you want in plain language, such as a day and a time, instead of filling in a form. | `live` | `app/services/gemini_service.py`, `app/services/strict_parser.py` | 2026-10-18 | Called from `booking_service.py` for every incoming message. `strict_parser.py` reads every message first and accepts only a booking that names an explicit date and time (the 13 phrasings members used in October 2026); Gemini gets only what it refuses. A time without am/pm is read within tee-sheet hours, 7:00 am to 6:00 pm. `GEMINI_API_KEY` is a standing secret. Uses the `google-genai` SDK (1.x), which replaced the deprecated `google-generativeai` in #133 |
-| Shared message layer | Makes sure each reply goes back on the channel you used, and holds the help text the bot shows you. | `live` | `app/services/sms_service.py`, `app/providers/sms_base.py`, `app/services/help_text.py` | 2026-10-18 | **Not Twilio-specific, and not removable with Twilio.** `sms_service` is the per-channel router that Telegram goes through, and `telegram_provider.py` imports `sms_base`. The names are historical |
-| Twilio SMS / WhatsApp | Text-message access to the bot. Being retired; Telegram replaces it. | `deprecated` | `app/providers/twilio_provider.py`, `/webhooks/twilio/sms` and `/webhooks/twilio/status` in `app/api/webhooks.py`, `twilio_*` in `app/config.py`, the Twilio secrets in `terraform/main.tf` | 2026-10-15 | #178 asks to remove it. **Before marking `removable`:** `MockSMSProvider` lives in `twilio_provider.py` and `sms_service` falls back to it, so it has to move first; `messaging_channel = "twilio"` is still a valid terraform value and is the Python default in `app/config.py`; `observer_phone_number` and `member_setup.py` may assume phone numbers. None of this was traced to the end |
+| Shared message layer | Makes sure each reply goes back on the channel you used, and holds the help text the bot shows you. | `live` | `app/services/sms_service.py`, `app/providers/sms_base.py`, `app/providers/mock_sms_provider.py`, `app/services/help_text.py` | 2026-10-18 | **Not Twilio-specific; it outlived Twilio (#178).** `sms_service` is the per-channel router that Telegram goes through, and `telegram_provider.py` imports `sms_base`. `MockSMSProvider` moved out of `twilio_provider.py` into `mock_sms_provider.py` when Twilio was removed; a chat channel whose token is missing gets it and an error log. A channel that is not supported at all, such as `"twilio"` on an older row, gets `UndeliverableProvider`, whose sends fail so the result is not recorded as delivered. The names are historical |
 | Discord channel | Discord access to the bot. Being retired; Telegram replaces it. | `deprecated` | `app/providers/discord_provider.py`, `app/services/discord_gateway.py`, the gateway branch in `app/main.py` | 2026-10-15 | Dormant under the Telegram default: the gateway starts only when `messaging_channel = "discord"`. Re-enabling it forces `min/max_instances = 1` and always-on CPU (~$58/month, #168). `DISCORD_*` secrets are still created by terraform. Your call whether this is retired or a fallback you want kept |
 
 ## Core
@@ -81,15 +81,14 @@ that it does not have to be claimed by one.
 
 | Feature | Why a user cares | Status | Paths | Decided | Notes |
 |---|---|---|---|---|---|
-| Application shell and settings | Nothing directly. It is what runs everything else. | `live` | `app/main.py`, `app/config.py`, `app/models/schemas.py` | 2026-10-18 | FastAPI app, lifespan and the `Settings` class. `app/config.py` also carries the `twilio_*` and Discord settings named in their rows |
+| Application shell and settings | Nothing directly. It is what runs everything else. | `live` | `app/main.py`, `app/config.py`, `app/models/schemas.py` | 2026-10-18 | FastAPI app, lifespan and the `Settings` class. `app/config.py` also carries the Discord settings named in their row |
 | Reservation-provider interface | Nothing directly. It keeps the booking code swappable for testing. | `live` | `app/providers/base.py` | 2026-10-18 |  |
 | Time-zone helpers | Makes 6:30 mean 6:30 in Central time, including across daylight saving. | `live` | `app/utils/timezone.py` | 2026-10-18 |  |
 
 ## Removed
 
 A feature moves here when its code is deleted: the removal PR moves the row out of
-the tables above and into this one, so the decision survives the deletion. Nothing
-has been removed yet.
+the tables above and into this one, so the decision survives the deletion.
 
 The paths here are where the code *was*. They are exempt from the "manifest path no
 longer exists" check, and the opposite check applies instead: code reappearing at
@@ -97,6 +96,7 @@ one of them is a question for the maintainer, not a finding that it is dead.
 
 | Feature | Removed | PR | Why | Paths it had |
 |---|---|---|---|---|
+| Twilio SMS / WhatsApp (members could text the bot; Telegram replaced it) | on merge of #532 (proposed 2026-12-05) | #532 (issue #178) | Deprecated 2026-10-15; Telegram is the channel. Removed with its four secrets (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `USER_PHONE_NUMBER`), which the merge's terraform apply deletes | `app/providers/twilio_provider.py`, `/webhooks/twilio/sms` and `/webhooks/twilio/status` in `app/api/webhooks.py`, `twilio_*` and `user_phone_number` in `app/config.py` |
 
 ## Not in this table
 

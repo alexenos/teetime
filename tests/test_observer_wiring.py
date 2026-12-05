@@ -141,7 +141,6 @@ class TestResolveTarget:
             _due([]),
             _creds(None),
             patch.object(observer_run.settings, "observer_phone_number", ""),
-            patch.object(observer_run.settings, "user_phone_number", ""),
         ):
             with pytest.raises(observer_run.NothingToWatchError):
                 await observer_run._resolve_target(WINDOW)
@@ -162,7 +161,6 @@ class TestResolveTarget:
             _due(due),
             _creds(None),
             patch.object(observer_run.settings, "observer_phone_number", ""),
-            patch.object(observer_run.settings, "user_phone_number", ""),
         ):
             assert await observer_run._resolve_target(WINDOW) is None
 
@@ -175,7 +173,6 @@ class TestResolveTarget:
             _due(due),
             patch.object(observer_run.credential_service, "require_credentials", new=lookup),
             patch.object(observer_run.settings, "observer_phone_number", ""),
-            patch.object(observer_run.settings, "user_phone_number", ""),
         ):
             resolved = await observer_run._resolve_target(WINDOW)
         assert resolved == (date(2026, 9, 18), "m2", "p2")
@@ -222,7 +219,6 @@ class TestObserveWithoutCredentials:
             _creds(None),
             patch.object(observer_run.settings, "observer_enabled", True),
             patch.object(observer_run.settings, "observer_phone_number", ""),
-            patch.object(observer_run.settings, "user_phone_number", ""),
             patch.object(observer_run.sheet, "create_driver", new=create_driver),
         ):
             produced = await observer_run.observe()
@@ -237,7 +233,6 @@ class TestObserveWithoutCredentials:
             _creds(None),
             patch.object(observer_run.settings, "observer_enabled", True),
             patch.object(observer_run.settings, "observer_phone_number", ""),
-            patch.object(observer_run.settings, "user_phone_number", ""),
             patch.object(observer_run.sheet, "create_driver", new=MagicMock()),
         ):
             assert observer_run.main() == 0

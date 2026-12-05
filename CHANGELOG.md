@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Twilio SMS / WhatsApp support (#178).** Telegram is the channel; Twilio had
+  been deprecated since 2026-10-15. The `/webhooks/twilio/sms` and
+  `/webhooks/twilio/status` routes, the provider, the `twilio_*` settings and
+  `USER_PHONE_NUMBER` are gone. The merge's terraform apply deletes the
+  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` and
+  `USER_PHONE_NUMBER` secrets with every version. `MESSAGING_CHANNEL` now
+  defaults to `telegram` in the app as it already did in terraform, and
+  `"twilio"` is no longer a valid value. A stored row whose channel is
+  `"twilio"` is not sent anywhere: the send fails and logs an error each time,
+  so the booking's result is retried and then logged as not reported, not
+  recorded as delivered. The provider for it is built once per channel per
+  process, with one further error at that point. MAJOR
+  bump: a channel was dropped (`operations/versioning.md`).
+
 ### Changed
 
 - **The opening burst is one even grid, every 10ms from +745 to +1015.** It was

@@ -88,13 +88,13 @@ async def _resolve_target(window_ct: datetime) -> tuple[date, str, str] | None:
 
     The date comes from the booking the racer will run this morning, so the
     observer always parks on the sheet that job is racing for. A configured
-    ``observer_phone_number`` (or ``user_phone_number``) with nothing due
+    ``observer_phone_number`` with nothing due
     still watches the date that opens today anyway
     (``today + days_in_advance``), since that login is available whether or
     not anyone booked. With no configured watcher there is no such login, and
     a morning with nothing due is simply a morning off.
     """
-    requester = settings.observer_phone_number or settings.user_phone_number
+    requester = settings.observer_phone_number
 
     due = await database_service.get_due_bookings(CTDateTime.to_naive_ct(window_ct))
     scoped = [b for b in due if not requester or b.phone_number == requester]
@@ -157,9 +157,9 @@ async def _resolve_target(window_ct: datetime) -> tuple[date, str, str] | None:
 def _redacted(requester: str) -> str:
     """A requester identity in a form safe to leave in Cloud Logging.
 
-    ``requester`` is a phone number on Twilio and a numeric account id on
-    Telegram, and the observer's logs exist to say *which* member was watched,
-    which the last four characters answer. Whole identities in logs are
+    ``requester`` is a numeric account id on Telegram (a phone number on rows
+    written before Twilio was removed), and the observer's logs exist to say
+    *which* member was watched, which the last four characters answer. Whole identities in logs are
     CWE-532; this keeps the diagnostic value without adding another copy of the
     identifier to a log sink that is retained for months.
 

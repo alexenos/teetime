@@ -152,8 +152,8 @@ variable "messaging_channel" {
   description = <<-EOT
     Where a conversation with no channel recorded of its own is answered:
     "telegram" (default, HTTP webhooks, no always-on instance needed),
-    "discord" (gateway runs in-process, requires min/max instances = 1 and
-    always-on CPU - see cloud_run_min_instances) or "twilio".
+    or "discord" (gateway runs in-process, requires min/max instances = 1 and
+    always-on CPU - see cloud_run_min_instances). Twilio was removed (#178).
 
     Telegram itself is controlled independently by telegram_enabled; this
     variable only decides the fallback channel and, for "discord" alone,
@@ -166,8 +166,8 @@ variable "messaging_channel" {
     # Matched exactly (not case-folded) by both the cpu_idle expression here
     # and settings.messaging_channel in the app, so a near-miss like "Discord"
     # would silently run with no gateway at all.
-    condition     = contains(["discord", "twilio", "telegram"], var.messaging_channel)
-    error_message = "messaging_channel must be exactly \"discord\", \"twilio\" or \"telegram\" (lowercase)."
+    condition     = contains(["discord", "telegram"], var.messaging_channel)
+    error_message = "messaging_channel must be exactly \"discord\" or \"telegram\" (lowercase)."
   }
 }
 
@@ -725,8 +725,7 @@ variable "observer_phone_number" {
   description = <<-EOT
     Whose due booking tells the observer which date to watch.
 
-    Empty falls back to USER_PHONE_NUMBER, and then to the earliest booking due
-    that morning. Phase 0 is scoped to a single booking job - the founding
+    Empty falls back to the earliest booking due that morning. Phase 0 is scoped to a single booking job - the founding
     member's - so this is normally left empty.
 
     When the chosen requester has nothing due, the observer still watches

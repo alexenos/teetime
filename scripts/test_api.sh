@@ -177,18 +177,18 @@ done
 
 print_header "3. Webhook Endpoints (Security Tests)"
 
-print_test "POST /webhooks/twilio/sms - Without Signature (should fail)"
+print_test "POST /webhooks/twilio/sms - Removed with Twilio, #178 (should be 404)"
 response=$(curl -sL -w "\n%{http_code}" -X POST "$BASE_URL/webhooks/twilio/sms" \
     -H "Content-Type: application/x-www-form-urlencoded" \
     -d "From=$TEST_PHONE&To=+15555550101&Body=test" 2>/dev/null)
 http_code=$(echo "$response" | tail -n1)
 body=$(echo "$response" | sed '$d')
 
-if [ "$http_code" = "403" ]; then
-    print_pass "Correctly rejected request without Twilio signature"
+if [ "$http_code" = "404" ]; then
+    print_pass "Twilio route is gone"
     echo "Response: $body"
 else
-    print_fail "Expected status 403, got $http_code (security issue if 200!)"
+    print_fail "Expected status 404, got $http_code (security issue if 200!)"
     echo "Response: $body"
 fi
 
