@@ -2,7 +2,7 @@ import logging
 
 from app.config import settings
 from app.providers.discord_provider import DiscordProvider
-from app.providers.mock_sms_provider import MockSMSProvider
+from app.providers.mock_sms_provider import MockSMSProvider, UndeliverableProvider
 from app.providers.sms_base import SMSProvider
 from app.providers.telegram_provider import TelegramProvider
 
@@ -28,28 +28,38 @@ class SMSService:
         self._provider: SMSProvider | None = None
         self._providers: dict[str, SMSProvider] = {}
 
+    _CHAT_CHANNELS = ("discord", "telegram")
+
     def _build_provider(self, channel: str) -> SMSProvider:
         """Construct the provider for a channel.
 
-        Discord and Telegram are the only channels with a real provider. Any
-        other value - a chat channel whose token is missing, or a stored
-        channel that is no longer supported, such as "twilio" on a row written
-        before Twilio was removed (#178) - gets the Mock provider and an error
-        log. The send records nothing and reaches no one, which the log says,
-        rather than handing the text to a service that was never part of that
-        conversation.
+        Discord and Telegram are the only channels with a real provider.
+
+        - A chat channel whose token is missing gets the Mock provider and an
+          error log, as before #178.
+        - Any other value is a channel this service cannot send on, such as
+          "twilio" on a row written before Twilio was removed (#178). It gets
+          UndeliverableProvider, whose sends fail and log, so a notifier that
+          reads a message id as delivery does not record the result as sent.
+          Neither hands the text to a service that was never part of that
+          conversation.
         """
         if channel == "discord" and settings.discord_bot_token:
             return DiscordProvider()
         if channel == "telegram" and settings.telegram_bot_token:
             return TelegramProvider()
+        if channel in self._CHAT_CHANNELS:
+            logger.error(
+                "No credentials configured for the %r channel; a message for a conversation "
+                "on it cannot be delivered. Check that channel's token.",
+                channel,
+            )
+            return MockSMSProvider()
         logger.error(
-            "No provider available for the %r channel; a message for a conversation "
-            "on it cannot be delivered. Check that channel's token, or that the "
-            "channel is still supported.",
+            "The %r channel is not supported; messages for a conversation on it are not sent.",
             channel,
         )
-        return MockSMSProvider()
+        return UndeliverableProvider(channel)
 
     def provider_for(self, channel: str | None) -> SMSProvider:
         """Return the provider for a conversation's channel.

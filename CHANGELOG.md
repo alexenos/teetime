@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `USER_PHONE_NUMBER` secrets with every version. `MESSAGING_CHANNEL` now
   defaults to `telegram` in the app as it already did in terraform, and
   `"twilio"` is no longer a valid value. A stored row whose channel is
-  `"twilio"` gets the Mock provider and an error log instead of a send. MAJOR
+  `"twilio"` is not sent anywhere: the send fails and logs an error each time,
+  so the booking's result is retried and then logged as not reported, not
+  recorded as delivered. The provider for it is built once per channel per
+  process, with one further error at that point. MAJOR
   bump: a channel was dropped (`operations/versioning.md`).
 
 ### Changed

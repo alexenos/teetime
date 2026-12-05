@@ -10,7 +10,7 @@ import logging
 import pytest
 
 from app.config import settings
-from app.providers.mock_sms_provider import MockSMSProvider
+from app.providers.mock_sms_provider import MockSMSProvider, UndeliverableProvider
 from app.services.sms_service import SMSService
 
 
@@ -302,28 +302,54 @@ class TestPerChannelRouting:
         assert isinstance(provider, MockSMSProvider)
         assert "'telegram' channel" in caplog.text
 
-    @pytest.mark.parametrize("channel", ["twilio", "sms", "whatsapp", "nonsense"])
-    def test_unsupported_channel_gets_mock_and_logs(
+    @pytest.mark.parametrize("channel", ["twilio", "sms", "whatsapp", "nonsense", ""])
+    def test_unsupported_channel_is_undeliverable_and_logs(
         self,
         sms_service: SMSService,
         channel: str,
+        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """A row written before Twilio was removed (#178) still says "twilio".
 
-        Its notification must not raise, and must not go to another channel
-        whose identifiers mean something else: it gets Mock, with an error log.
+        It must not go to another channel whose identifiers mean something
+        else, and must not be reported as delivered.
         """
+        # "" is the unnamed case with MESSAGING_CHANNEL blank.
+        monkeypatch.setattr(settings, "messaging_channel", "")
         with caplog.at_level(logging.ERROR, logger="app.services.sms_service"):
-            provider = sms_service.provider_for(channel)
-        assert isinstance(provider, MockSMSProvider)
-        assert f"{channel!r} channel" in caplog.text
+            provider = sms_service.provider_for(channel or None)
+        assert isinstance(provider, UndeliverableProvider)
+        assert f"{channel!r} channel is not supported" in caplog.text
+        assert provider.validate_request("https://example.com/x", {}, None) is False
 
     @pytest.mark.asyncio
-    async def test_send_on_a_twilio_row_returns_without_raising(
-        self, sms_service: SMSService
+    async def test_send_on_a_twilio_row_is_not_reported_as_delivered(
+        self, sms_service: SMSService, caplog: pytest.LogCaptureFixture
     ) -> None:
-        assert await sms_service.send_sms("+15551234567", "Hello", channel="twilio") is not None
+        """_notify_with_retry reads a non-None id as delivery; this must be None."""
+        with caplog.at_level(logging.ERROR, logger="app.providers.mock_sms_provider"):
+            result = await sms_service.send_sms("+15551234567", "Hello", channel="twilio")
+        assert result is None
+        assert "Message not sent" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_notify_with_retry_does_not_stop_on_a_twilio_row(
+        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The whole chain: an undeliverable send is retried, then logged, never confirmed."""
+        from app.services import booking_service as bs
+
+        monkeypatch.setattr(bs, "NOTIFY_RETRY_DELAY_S", 0)
+        attempts = 0
+
+        async def send() -> str | None:
+            nonlocal attempts
+            attempts += 1
+            return await sms_service.send_sms("+15551234567", "Result", channel="twilio")
+
+        await bs.booking_service._notify_with_retry(send, "b-1", "a result")
+        assert attempts == bs.NOTIFY_MAX_ATTEMPTS
 
 
 class TestValidateRequestRouting:
