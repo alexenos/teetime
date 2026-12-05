@@ -2,10 +2,10 @@
 Discord gateway listener: the inbound half of the Discord messaging channel.
 
 Discord bots receive messages over a persistent WebSocket (the "gateway"),
-unlike Twilio's HTTP webhooks. This module runs a discord.py client as a
+unlike Telegram's HTTP webhooks. This module runs a discord.py client as a
 background task inside the FastAPI process and routes messages from the
 configured user - whether sent in a DM or a shared server channel - into the
-same booking_service.handle_incoming_message() entry point the Twilio webhook
+same booking_service.handle_incoming_message() entry point the Telegram webhook
 uses. It passes along the channel each message arrived in so that later
 notifications about the resulting booking reply in the same conversation.
 

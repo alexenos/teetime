@@ -17,6 +17,6 @@ async def root() -> dict[str, str | dict[str, str]]:
         "version": __version__,
         "endpoints": {
             "health": "/health",
-            "webhooks": "/webhooks/twilio/sms",
+            "webhooks": "/webhooks/telegram",
         },
     }

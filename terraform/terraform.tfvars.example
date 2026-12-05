@@ -9,8 +9,8 @@ github_owner  = "alexenos"
 github_repo   = "teetime"
 github_branch = "main"
 
-# Messaging channel: "telegram" (HTTP webhooks, no always-on instance needed),
-# "discord" (gateway runs in-process) or "twilio"
+# Messaging channel: "telegram" (HTTP webhooks, no always-on instance needed)
+# or "discord" (gateway runs in-process)
 messaging_channel = "telegram"
 
 # Cloud Run settings

@@ -1,15 +1,15 @@
 # TeeTime - Golf Reservation Assistant
 
 An LLM-powered application that helps reserve golf tee times at Northgate Country Club by
-message. Telegram is the default channel; Discord and Twilio SMS are deprecated (see
-`operations/features.md`).
+message. Telegram is the default channel; Discord is deprecated, and Twilio SMS was
+removed (see `operations/features.md`).
 
 > **Note**: The booking platform is waldengolf.com (Walden Golf manages multiple clubs), but this application is specifically configured for Northgate Country Club.
 
 ## Features
 
-- Book a tee time by message, in plain language, over Telegram. Discord and Twilio SMS
-  are still wired in but deprecated
+- Book a tee time by message, in plain language, over Telegram. Discord is still wired
+  in but deprecated; text messages (Twilio SMS) are no longer supported
 - The bot books for you the moment the club opens reservations (6:30am CT, 7 days in
   advance), so you do not have to be at a screen
 - Before the race, it checks your request against the club's real tee sheet and offers
@@ -23,7 +23,7 @@ message. Telegram is the default channel; Discord and Twilio SMS are deprecated 
 ## Architecture
 
 - **Backend**: FastAPI on Google Cloud Run
-- **Messaging**: Telegram (HTTP webhooks), Discord (gateway) and Twilio SMS.
+- **Messaging**: Telegram (HTTP webhooks) and Discord (gateway).
   These are not mutually exclusive - Telegram is enabled by its own bot token,
   independently of `MESSAGING_CHANNEL`, so it can run alongside Discord. Each
   booking records the channel it was requested on and its result is sent back
@@ -86,8 +86,6 @@ poetry run mypy app
 - `GET /` - Service info
 - `GET /health` - Health check
 - `POST /webhooks/telegram` - Telegram bot webhook
-- `POST /webhooks/twilio/sms` - Twilio SMS webhook (deprecated)
-- `POST /webhooks/twilio/status` - Twilio delivery status callback (deprecated)
 - `POST /jobs/execute-due-bookings` - Run due bookings
 - `POST /jobs/purge-expired` - Apply the data-retention purge
 - `GET`/`POST /onboarding/walden` - Member setup page, where a member enters their own
@@ -146,14 +144,10 @@ All GCP infrastructure is managed via Terraform in the `terraform/` directory.
 Terraform creates the secret containers but not the values (for security). Add values via gcloud:
 
 ```bash
-echo -n "your_twilio_sid" | gcloud secrets versions add TWILIO_ACCOUNT_SID --data-file=-
-echo -n "your_twilio_token" | gcloud secrets versions add TWILIO_AUTH_TOKEN --data-file=-
-echo -n "+1234567890" | gcloud secrets versions add TWILIO_PHONE_NUMBER --data-file=-
 echo -n "your_gemini_key" | gcloud secrets versions add GEMINI_API_KEY --data-file=-
 echo -n "your_member_number" | gcloud secrets versions add WALDEN_MEMBER_NUMBER --data-file=-
 echo -n "your_password" | gcloud secrets versions add WALDEN_PASSWORD --data-file=-
 echo -n "your_scheduler_key" | gcloud secrets versions add SCHEDULER_API_KEY --data-file=-
-echo -n "+1234567890" | gcloud secrets versions add USER_PHONE_NUMBER --data-file=-
 ```
 
 Discord, Telegram, and the per-friend credential store each have their own
@@ -204,16 +198,6 @@ After Terraform creates the infrastructure, trigger the first build:
 ```bash
 # Push to main to trigger auto-deployment, or manually trigger:
 gcloud builds submit --config=cloudbuild.yaml .
-```
-
-### Configure Twilio Webhook (deprecated)
-
-Get the Cloud Run URL from Terraform output and configure in Twilio:
-
-```bash
-cd terraform
-terraform output cloud_run_url
-# Configure this URL + /webhooks/twilio/sms in Twilio Console
 ```
 
 ### Cloud SQL Database

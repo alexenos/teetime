@@ -2,9 +2,9 @@ import logging
 
 from app.config import settings
 from app.providers.discord_provider import DiscordProvider
+from app.providers.mock_sms_provider import MockSMSProvider
 from app.providers.sms_base import SMSProvider
 from app.providers.telegram_provider import TelegramProvider
-from app.providers.twilio_provider import MockSMSProvider, TwilioSMSProvider
 
 logger = logging.getLogger(__name__)
 
@@ -28,39 +28,27 @@ class SMSService:
         self._provider: SMSProvider | None = None
         self._providers: dict[str, SMSProvider] = {}
 
-    # Channels whose recipient identifier is meaningless to any other channel.
-    # A Discord snowflake or a Telegram user ID is not a phone number, so a
-    # conversation on one of these must never be answered over Twilio.
-    _CHAT_CHANNELS = ("discord", "telegram")
-
     def _build_provider(self, channel: str) -> SMSProvider:
         """Construct the provider for a channel.
 
-        A named chat channel whose credentials are missing degrades to Mock
-        rather than falling through to Twilio. The fallthrough made sense when
-        the channel was global and the identifier was always a phone number;
-        per-record it would take a booking that was requested on Telegram,
-        after telegram_enabled was turned off, and hand its text plus a
-        Telegram user ID to Twilio as though that ID were a phone number. The
-        send fails either way - the difference is whether the content leaves
-        for a service that was never part of that conversation.
-
-        Only an unnamed channel still uses the old cascade, which is what the
-        REST API and pre-column rows rely on.
+        Discord and Telegram are the only channels with a real provider. Any
+        other value - a chat channel whose token is missing, or a stored
+        channel that is no longer supported, such as "twilio" on a row written
+        before Twilio was removed (#178) - gets the Mock provider and an error
+        log. The send records nothing and reaches no one, which the log says,
+        rather than handing the text to a service that was never part of that
+        conversation.
         """
         if channel == "discord" and settings.discord_bot_token:
             return DiscordProvider()
         if channel == "telegram" and settings.telegram_bot_token:
             return TelegramProvider()
-        if channel in self._CHAT_CHANNELS:
-            logger.error(
-                "No credentials configured for the %s channel; a message for a conversation "
-                "on it cannot be delivered. Check that channel's token.",
-                channel,
-            )
-            return MockSMSProvider()
-        if settings.twilio_account_sid and settings.twilio_auth_token:
-            return TwilioSMSProvider()
+        logger.error(
+            "No provider available for the %r channel; a message for a conversation "
+            "on it cannot be delivered. Check that channel's token, or that the "
+            "channel is still supported.",
+            channel,
+        )
         return MockSMSProvider()
 
     def provider_for(self, channel: str | None) -> SMSProvider:
@@ -99,9 +87,8 @@ class SMSService:
         Delegates to the provider for the channel the request arrived on, which
         the caller names. A webhook route knows exactly which service is calling
         it, so it must not be answered by whichever provider MESSAGING_CHANNEL
-        happens to select: Discord and Telegram both validate inbound through
-        other means and return True here, so a Twilio request checked against
-        either would have its signature waved through.
+        happens to select. Discord and Telegram both validate inbound through
+        other means and return True here.
 
         Args:
             url: The full URL of the webhook request.

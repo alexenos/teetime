@@ -23,11 +23,6 @@ output "scheduler_service_account" {
   value       = google_service_account.scheduler.email
 }
 
-output "twilio_webhook_url" {
-  description = "URL to configure in Twilio for SMS webhook"
-  value       = "${google_cloud_run_v2_service.teetime.uri}/webhooks/twilio/sms"
-}
-
 output "secrets_to_populate" {
   description = "List of secrets that need values added via gcloud"
   value       = local.secrets

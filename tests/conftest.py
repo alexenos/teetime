@@ -16,9 +16,6 @@ _MESSAGING_CREDENTIALS = (
     "discord_user_id",
     "discord_channel_id",
     "telegram_bot_token",
-    "twilio_account_sid",
-    "twilio_auth_token",
-    "twilio_phone_number",
 )
 
 

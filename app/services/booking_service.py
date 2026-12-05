@@ -488,7 +488,7 @@ class BookingService:
                 result days later replies in the same place. None for SMS,
                 which has no channels.
             channel: Which messaging channel the message arrived over
-                ("discord", "telegram" or "twilio"). Stored alongside
+                ("discord" or "telegram"; older rows may say "twilio"). Stored alongside
                 origin_channel_id and copied onto bookings for the same reason:
                 Discord and Telegram IDs are both bare numbers, so the channel
                 is the only thing that says which one to answer on. None leaves

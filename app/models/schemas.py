@@ -134,7 +134,7 @@ class TeeTimeBooking(BaseModel):
             later, at 6:30am) goes back to the same conversation instead of a DM.
             None for bookings made over SMS or the REST API.
         channel: Messaging channel this booking was requested through
-            ("discord", "telegram" or "twilio"), so its notification days later
+            ("discord" or "telegram"; older rows may say "twilio"), so its notification days later
             is sent back over the same one. Needed because Discord and Telegram
             IDs are both bare numbers and are otherwise indistinguishable.
             None for bookings created before the field existed, and for the
@@ -236,7 +236,7 @@ class UserSession(BaseModel):
             creation time so their notifications reply in the same place. None for
             SMS users, who have no channel concept.
         channel: Messaging channel this conversation is happening over
-            ("discord", "telegram" or "twilio"), refreshed on every inbound
+            ("discord" or "telegram"; older rows may say "twilio"), refreshed on every inbound
             message and copied onto bookings at creation time. None for
             sessions created before the field existed; those fall back to
             MESSAGING_CHANNEL.

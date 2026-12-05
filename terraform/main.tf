@@ -80,15 +80,15 @@ locals {
   # would destroy stored credentials. Channel scoping is applied to the
   # runtime env references and IAM grants below instead - that is where
   # least-privilege actually matters.
+  #
+  # The three TWILIO_* secrets and USER_PHONE_NUMBER were removed with Twilio
+  # support (#178). Removing them here deleted them, and every version, on
+  # the apply that followed the merge.
   secrets = concat([
-    "TWILIO_ACCOUNT_SID",
-    "TWILIO_AUTH_TOKEN",
-    "TWILIO_PHONE_NUMBER",
     "GEMINI_API_KEY",
     "WALDEN_MEMBER_NUMBER",
     "WALDEN_PASSWORD",
     "SCHEDULER_API_KEY",
-    "USER_PHONE_NUMBER",
   ], local.discord_secrets, local.telegram_secrets, local.credential_secrets, local.admin_proxy_secrets, local.group_access_secrets)
 
   # Credentials for a channel (or optional feature) that is switched off.

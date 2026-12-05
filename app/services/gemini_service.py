@@ -60,9 +60,10 @@ GEMINI_MAX_ATTEMPTS = 3
 GEMINI_RETRY_BASE_DELAY = 0.5
 
 # The whole parse, retries and backoff included, is bounded - not just the
-# sleeps between attempts. The Twilio webhook at app/api/webhooks.py:59 awaits
-# this call and then sends the reply before returning, and Twilio drops the
-# request after ~15s, so a budget built only from backoff delays would be
+# sleeps between attempts. The Telegram webhook in app/api/webhooks.py awaits
+# this call and then sends the reply before returning, so the member waits on
+# it. The bound was set when the Twilio webhook (removed in #178) dropped the
+# request after ~15s; a budget built only from backoff delays would be
 # fiction: three slow-but-not-failing calls could blow through it while every
 # attempt "succeeds". Each attempt also carries its own provider-side deadline,
 # so a single hung request cannot eat the entire budget.
