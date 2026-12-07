@@ -1,16 +1,16 @@
 """
 Tests for SMSService in app/services/sms_service.py.
 
-These tests verify the Twilio SMS integration, including request validation
-and message sending functionality.
+These tests verify per-channel provider routing, request validation and
+message sending. Twilio support was removed (#178).
 """
 
-from unittest.mock import MagicMock, patch
+import logging
 
 import pytest
 
 from app.config import settings
-from app.providers.twilio_provider import MockSMSProvider, TwilioSMSProvider
+from app.providers.mock_sms_provider import MockSMSProvider, UndeliverableProvider
 from app.services.sms_service import SMSService
 
 
@@ -42,68 +42,6 @@ class TestSMSServiceValidateRequest:
 
         assert result is True
 
-    def test_validate_request_no_auth_token(self) -> None:
-        """Test that TwilioSMSProvider validation passes when no auth token is configured."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_auth_token = ""
-
-            provider = TwilioSMSProvider()
-            result = provider.validate_request(
-                url="http://example.com/webhook",
-                params={"Body": "Hello"},
-                signature=None,
-            )
-
-            assert result is True
-
-    def test_validate_request_missing_signature(self) -> None:
-        """Test that validation fails when signature is missing but auth token is set."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_auth_token = "test_token"
-
-            provider = TwilioSMSProvider()
-            result = provider.validate_request(
-                url="http://example.com/webhook",
-                params={"Body": "Hello"},
-                signature=None,
-            )
-
-            assert result is False
-
-    def test_validate_request_valid_signature(self) -> None:
-        """Test that validation passes with valid signature."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_auth_token = "test_token"
-
-            provider = TwilioSMSProvider()
-            with patch.object(provider, "_validator") as mock_validator:
-                mock_validator.validate.return_value = True
-
-                result = provider.validate_request(
-                    url="http://example.com/webhook",
-                    params={"Body": "Hello"},
-                    signature="valid_signature",
-                )
-
-                assert result is True
-
-    def test_validate_request_invalid_signature(self) -> None:
-        """Test that validation fails with invalid signature."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_auth_token = "test_token"
-
-            provider = TwilioSMSProvider()
-            with patch.object(provider, "_validator") as mock_validator:
-                mock_validator.validate.return_value = False
-
-                result = provider.validate_request(
-                    url="http://example.com/webhook",
-                    params={"Body": "Hello"},
-                    signature="invalid_signature",
-                )
-
-                assert result is False
-
 
 class TestSMSServiceSendSMS:
     """Tests for the send_sms method."""
@@ -122,62 +60,6 @@ class TestSMSServiceSendSMS:
         assert len(mock_provider.sent_messages) == 1
         assert mock_provider.sent_messages[0]["to"] == "+15551234567"
         assert mock_provider.sent_messages[0]["message"] == "Hello!"
-
-    @pytest.mark.asyncio
-    async def test_send_sms_no_credentials(self) -> None:
-        """Test that TwilioSMSProvider returns mock result when no credentials are configured."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_account_sid = ""
-            mock_settings.twilio_auth_token = ""
-
-            provider = TwilioSMSProvider()
-            result = await provider.send_sms("+15551234567", "Hello!")
-
-            assert result.success is True
-            assert result.message_sid == "mock_sid"
-
-    @pytest.mark.asyncio
-    async def test_send_sms_success(self) -> None:
-        """Test successful SMS sending via Twilio."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_account_sid = "test_sid"
-            mock_settings.twilio_auth_token = "test_token"
-            mock_settings.twilio_phone_number = "+15559999999"
-
-            provider = TwilioSMSProvider()
-            mock_client = MagicMock()
-            mock_message = MagicMock()
-            mock_message.sid = "SM123456"
-            mock_client.messages.create.return_value = mock_message
-
-            with patch.object(provider, "_client", mock_client):
-                result = await provider.send_sms("+15551234567", "Hello!")
-
-            assert result.success is True
-            assert result.message_sid == "SM123456"
-            mock_client.messages.create.assert_called_once_with(
-                body="Hello!",
-                from_="+15559999999",
-                to="+15551234567",
-            )
-
-    @pytest.mark.asyncio
-    async def test_send_sms_error(self) -> None:
-        """Test SMS sending error handling."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_account_sid = "test_sid"
-            mock_settings.twilio_auth_token = "test_token"
-            mock_settings.twilio_phone_number = "+15559999999"
-
-            provider = TwilioSMSProvider()
-            mock_client = MagicMock()
-            mock_client.messages.create.side_effect = Exception("Twilio error")
-
-            with patch.object(provider, "_client", mock_client):
-                result = await provider.send_sms("+15551234567", "Hello!")
-
-            assert result.success is False
-            assert result.error_message == "Twilio error"
 
 
 class TestSMSServiceBookingNotifications:
@@ -331,154 +213,20 @@ class TestSMSServiceProperties:
 
     def test_provider_property_cached(self, sms_service: SMSService) -> None:
         """Test that provider property is cached."""
-        with patch("app.services.sms_service.settings") as mock_settings:
-            mock_settings.twilio_account_sid = ""
-            mock_settings.twilio_auth_token = ""
+        provider1 = sms_service.provider
+        provider2 = sms_service.provider
 
-            provider1 = sms_service.provider
-            provider2 = sms_service.provider
+        assert provider1 is provider2
 
-            assert provider1 is provider2
+    def test_provider_uses_mock_when_not_configured(self, sms_service: SMSService) -> None:
+        """With no token for the default channel, the Mock provider answers."""
+        assert isinstance(sms_service.provider, MockSMSProvider)
 
-    def test_provider_uses_twilio_when_configured(self) -> None:
-        """Test that TwilioSMSProvider is used when credentials are configured."""
-        with patch("app.services.sms_service.settings") as mock_settings:
-            mock_settings.twilio_account_sid = "test_sid"
-            mock_settings.twilio_auth_token = "test_token"
+    def test_default_channel_is_telegram(self) -> None:
+        """The app default matches terraform's: Twilio is gone (#178)."""
+        from app.config import Settings
 
-            service = SMSService()
-            provider = service.provider
-
-            assert isinstance(provider, TwilioSMSProvider)
-
-    def test_provider_uses_mock_when_not_configured(self) -> None:
-        """Test that MockSMSProvider is used when credentials are not configured."""
-        with patch("app.services.sms_service.settings") as mock_settings:
-            mock_settings.twilio_account_sid = ""
-            mock_settings.twilio_auth_token = ""
-
-            service = SMSService()
-            provider = service.provider
-
-            assert isinstance(provider, MockSMSProvider)
-
-
-class TestTwilioSMSProviderProperties:
-    """Tests for TwilioSMSProvider properties."""
-
-    def test_client_property_cached(self) -> None:
-        """Test that client property is cached."""
-        with patch("app.providers.twilio_provider.Client") as mock_client_class:
-            mock_client_class.return_value = MagicMock()
-
-            provider = TwilioSMSProvider()
-            client1 = provider.client
-            client2 = provider.client
-
-            assert client1 is client2
-            mock_client_class.assert_called_once()
-
-    def test_validator_property_cached(self) -> None:
-        """Test that validator property is cached."""
-        with patch("app.providers.twilio_provider.RequestValidator") as mock_validator_class:
-            mock_validator_class.return_value = MagicMock()
-
-            provider = TwilioSMSProvider()
-            validator1 = provider.validator
-            validator2 = provider.validator
-
-            assert validator1 is validator2
-            mock_validator_class.assert_called_once()
-
-
-class TestTwilioSMSProviderWhatsApp:
-    """Tests for WhatsApp channel support in TwilioSMSProvider."""
-
-    def test_normalize_phone_number_strips_whatsapp_prefix(self) -> None:
-        """Test that normalize_phone_number strips the whatsapp: prefix."""
-        result = TwilioSMSProvider.normalize_phone_number("whatsapp:+15551234567")
-        assert result == "+15551234567"
-
-    def test_normalize_phone_number_preserves_plain_number(self) -> None:
-        """Test that normalize_phone_number preserves numbers without prefix."""
-        result = TwilioSMSProvider.normalize_phone_number("+15551234567")
-        assert result == "+15551234567"
-
-    def test_is_whatsapp_true_when_configured(self) -> None:
-        """Test that is_whatsapp returns True when channel is whatsapp."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "whatsapp"
-
-            provider = TwilioSMSProvider()
-            assert provider.is_whatsapp is True
-
-    def test_is_whatsapp_false_when_sms(self) -> None:
-        """Test that is_whatsapp returns False when channel is sms."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "sms"
-
-            provider = TwilioSMSProvider()
-            assert provider.is_whatsapp is False
-
-    def test_is_whatsapp_case_insensitive(self) -> None:
-        """Test that is_whatsapp is case insensitive."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "WhatsApp"
-
-            provider = TwilioSMSProvider()
-            assert provider.is_whatsapp is True
-
-    def test_format_phone_for_whatsapp_channel(self) -> None:
-        """Test that phone numbers are formatted with whatsapp: prefix for WhatsApp channel."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "whatsapp"
-
-            provider = TwilioSMSProvider()
-            result = provider._format_phone_for_channel("+15551234567")
-            assert result == "whatsapp:+15551234567"
-
-    def test_format_phone_for_sms_channel(self) -> None:
-        """Test that phone numbers are not modified for SMS channel."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "sms"
-
-            provider = TwilioSMSProvider()
-            result = provider._format_phone_for_channel("+15551234567")
-            assert result == "+15551234567"
-
-    def test_format_phone_avoids_double_prefix(self) -> None:
-        """Test that format doesn't double-prefix numbers already with whatsapp:."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_channel = "whatsapp"
-
-            provider = TwilioSMSProvider()
-            result = provider._format_phone_for_channel("whatsapp:+15551234567")
-            assert result == "whatsapp:+15551234567"
-
-    @pytest.mark.asyncio
-    async def test_send_sms_uses_whatsapp_format(self) -> None:
-        """Test that send_sms uses whatsapp: prefix when channel is whatsapp."""
-        with patch("app.providers.twilio_provider.settings") as mock_settings:
-            mock_settings.twilio_account_sid = "test_sid"
-            mock_settings.twilio_auth_token = "test_token"
-            mock_settings.twilio_phone_number = "+15559999999"
-            mock_settings.twilio_channel = "whatsapp"
-
-            provider = TwilioSMSProvider()
-            mock_client = MagicMock()
-            mock_message = MagicMock()
-            mock_message.sid = "SM123456"
-            mock_client.messages.create.return_value = mock_message
-
-            with patch.object(provider, "_client", mock_client):
-                result = await provider.send_sms("+15551234567", "Hello!")
-
-            assert result.success is True
-            mock_client.messages.create.assert_called_once_with(
-                body="Hello!",
-                from_="whatsapp:+15559999999",
-                to="whatsapp:+15551234567",
-            )
+        assert Settings.model_fields["messaging_channel"].default == "telegram"
 
 
 class TestPerChannelRouting:
@@ -541,43 +289,67 @@ class TestPerChannelRouting:
         assert sms_service.provider_for("discord") is mock_provider
         assert sms_service.provider_for("telegram") is mock_provider
 
-    def test_unusable_chat_channel_does_not_fall_through_to_twilio(
-        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
+    def test_unusable_chat_channel_gets_mock_and_logs(
+        self,
+        sms_service: SMSService,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """A Telegram user ID is not a phone number.
-
-        This assertion previously required the opposite - the cascade was
-        inherited from when the channel was global and the identifier was
-        always a phone number. Per-record that fallthrough would take a booking
-        requested on Telegram, after telegram_enabled was turned off, and hand
-        its text plus a Telegram user ID to Twilio.
-        """
+        """A chat channel whose token is missing is answered by Mock, and says so."""
         monkeypatch.setattr(settings, "telegram_bot_token", "")
-        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
-        monkeypatch.setattr(settings, "twilio_auth_token", "token")
-        with patch("app.providers.twilio_provider.Client"):
+        with caplog.at_level(logging.ERROR, logger="app.services.sms_service"):
             provider = sms_service.provider_for("telegram")
-        assert not isinstance(provider, TwilioSMSProvider)
         assert isinstance(provider, MockSMSProvider)
+        assert "'telegram' channel" in caplog.text
 
-    def test_unusable_discord_channel_does_not_fall_through_to_twilio(
-        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("channel", ["twilio", "sms", "whatsapp", "nonsense", ""])
+    def test_unsupported_channel_is_undeliverable_and_logs(
+        self,
+        sms_service: SMSService,
+        channel: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        monkeypatch.setattr(settings, "discord_bot_token", "")
-        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
-        monkeypatch.setattr(settings, "twilio_auth_token", "token")
-        with patch("app.providers.twilio_provider.Client"):
-            assert not isinstance(sms_service.provider_for("discord"), TwilioSMSProvider)
+        """A row written before Twilio was removed (#178) still says "twilio".
 
-    def test_unnamed_channel_still_uses_the_old_cascade(
-        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The REST API and rows written before the column existed rely on it."""
+        It must not go to another channel whose identifiers mean something
+        else, and must not be reported as delivered.
+        """
+        # "" is the unnamed case with MESSAGING_CHANNEL blank.
         monkeypatch.setattr(settings, "messaging_channel", "")
-        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
-        monkeypatch.setattr(settings, "twilio_auth_token", "token")
-        with patch("app.providers.twilio_provider.Client"):
-            assert isinstance(sms_service.provider_for(None), TwilioSMSProvider)
+        with caplog.at_level(logging.ERROR, logger="app.services.sms_service"):
+            provider = sms_service.provider_for(channel or None)
+        assert isinstance(provider, UndeliverableProvider)
+        assert f"{channel!r} channel is not supported" in caplog.text
+        assert provider.validate_request("https://example.com/x", {}, None) is False
+
+    @pytest.mark.asyncio
+    async def test_send_on_a_twilio_row_is_not_reported_as_delivered(
+        self, sms_service: SMSService, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """_notify_with_retry reads a non-None id as delivery; this must be None."""
+        with caplog.at_level(logging.ERROR, logger="app.providers.mock_sms_provider"):
+            result = await sms_service.send_sms("+15551234567", "Hello", channel="twilio")
+        assert result is None
+        assert "Message not sent" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_notify_with_retry_does_not_stop_on_a_twilio_row(
+        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The whole chain: an undeliverable send is retried, then logged, never confirmed."""
+        from app.services import booking_service as bs
+
+        monkeypatch.setattr(bs, "NOTIFY_RETRY_DELAY_S", 0)
+        attempts = 0
+
+        async def send() -> str | None:
+            nonlocal attempts
+            attempts += 1
+            return await sms_service.send_sms("+15551234567", "Result", channel="twilio")
+
+        await bs.booking_service._notify_with_retry(send, "b-1", "a result")
+        assert attempts == bs.NOTIFY_MAX_ATTEMPTS
 
 
 class TestValidateRequestRouting:
@@ -586,50 +358,9 @@ class TestValidateRequestRouting:
     Regression: validate_request delegated to whichever provider
     MESSAGING_CHANNEL named. Discord and Telegram validate inbound requests by
     other means and return True here, so while MESSAGING_CHANNEL was "discord"
-    an unsigned POST to the public /webhooks/twilio/sms was accepted.
+    an unsigned POST to the public /webhooks/twilio/sms was accepted. That
+    route was removed with Twilio (#178); the channel argument stays.
     """
-
-    def test_twilio_signature_enforced_while_discord_is_the_channel(
-        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(settings, "messaging_channel", "discord")
-        monkeypatch.setattr(settings, "discord_bot_token", "discord-token")
-        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
-        monkeypatch.setattr(settings, "twilio_auth_token", "auth-token")
-
-        with (
-            patch("app.providers.twilio_provider.Client"),
-            patch("app.providers.twilio_provider.RequestValidator") as mock_validator,
-        ):
-            mock_validator.return_value.validate.return_value = False
-            assert (
-                sms_service.validate_request(
-                    "https://example.com/webhooks/twilio/sms",
-                    {"Body": "book saturday"},
-                    "a-forged-signature",
-                    channel="twilio",
-                )
-                is False
-            )
-
-    def test_missing_signature_rejected_while_discord_is_the_channel(
-        self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(settings, "messaging_channel", "discord")
-        monkeypatch.setattr(settings, "discord_bot_token", "discord-token")
-        monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
-        monkeypatch.setattr(settings, "twilio_auth_token", "auth-token")
-
-        with patch("app.providers.twilio_provider.Client"):
-            assert (
-                sms_service.validate_request(
-                    "https://example.com/webhooks/twilio/sms",
-                    {"Body": "book saturday"},
-                    None,
-                    channel="twilio",
-                )
-                is False
-            )
 
     def test_unnamed_channel_still_uses_the_configured_default(
         self, sms_service: SMSService, monkeypatch: pytest.MonkeyPatch

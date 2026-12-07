@@ -54,7 +54,7 @@ resource "google_service_account" "observer" {
 
 # Deliberately not the Cloud Run service account. The observer needs two
 # secrets, a bucket and the database; the service account for the racer can
-# read Telegram, Twilio and Gemini credentials too, and the observer has no
+# read Telegram and Gemini credentials too, and the observer has no
 # business with any of them.
 resource "google_secret_manager_secret_iam_member" "observer_secret_access" {
   for_each = toset(local.observer_secrets)

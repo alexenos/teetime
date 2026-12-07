@@ -52,7 +52,7 @@ class BookingRecord(Base):
         confirmation_number: Confirmation number from the club website.
         error_message: Details about why a booking failed.
         channel: Messaging channel the booking was requested through
-            ("discord", "telegram" or "twilio"). NULL on rows written before
+            ("discord" or "telegram"; older rows may say "twilio"). NULL on rows written before
             this column existed, which fall back to MESSAGING_CHANNEL.
         origin_channel_id: Discord channel ID the booking was requested in, so
             the result notification replies in that conversation rather than a
@@ -125,7 +125,7 @@ class SessionRecord(Base):
             conversation is theirs; only the resulting booking is attributed to
             the friend. NULL for everyone else.
         channel: Messaging channel this conversation is happening over
-            ("discord", "telegram" or "twilio"). NULL on rows written before
+            ("discord" or "telegram"; older rows may say "twilio"). NULL on rows written before
             this column existed, which fall back to MESSAGING_CHANNEL.
         origin_channel_id: Discord channel ID of the user's current conversation,
             refreshed on each inbound message. NULL for SMS users.

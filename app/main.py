@@ -185,7 +185,7 @@ app = FastAPI(
 # Note: Wide-open CORS with allow_credentials=True is a security anti-pattern.
 # For production with a web frontend, configure specific allowed origins via
 # environment variables. Currently disabled since the primary interface is
-# Twilio webhooks (server-to-server) which don't require CORS.
+# Telegram webhooks (server-to-server) which don't require CORS.
 # To enable CORS, add a cors_allowed_origins setting and register
 # CORSMiddleware with those explicit origins.
 

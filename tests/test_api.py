@@ -1,8 +1,8 @@
 """
 Tests for API endpoints in app/api/.
 
-These tests verify the FastAPI endpoints for health checks and Twilio
-webhooks using the TestClient, and pin the set of routes the app exposes.
+These tests verify the FastAPI endpoints for health checks using the
+TestClient, and pin the set of routes the app exposes.
 """
 
 from unittest.mock import AsyncMock, patch
@@ -43,7 +43,7 @@ class TestHealthEndpoints:
         assert data["version"] == __version__
         assert "endpoints" in data
         assert data["endpoints"]["health"] == "/health"
-        assert data["endpoints"]["webhooks"] == "/webhooks/twilio/sms"
+        assert data["endpoints"]["webhooks"] == "/webhooks/telegram"
         assert "bookings" not in data["endpoints"]
 
 
@@ -118,8 +118,6 @@ class TestRouteSurface:
         assert self._routes() == {
             ("GET", "/health"),
             ("GET", "/"),
-            ("POST", "/webhooks/twilio/sms"),
-            ("POST", "/webhooks/twilio/status"),
             ("POST", "/webhooks/telegram"),
             ("POST", "/jobs/execute-due-bookings"),
             ("POST", "/jobs/purge-expired"),
@@ -128,139 +126,35 @@ class TestRouteSurface:
         }
 
 
-class TestGetExternalUrl:
-    """Tests for the get_external_url helper function."""
+class TestTwilioRemoved:
+    """Twilio support was removed (#178); its routes must stay gone.
 
-    def test_get_external_url_with_forwarded_headers(self) -> None:
-        """Test URL reconstruction with X-Forwarded-* headers (Cloud Run scenario)."""
-        from unittest.mock import MagicMock
+    An empty TWILIO_AUTH_TOKEN used to make /webhooks/twilio/sms skip signature
+    validation while the route stayed registered, so a route that came back
+    without its secret would accept unsigned messages.
+    """
 
-        from app.api.webhooks import get_external_url
+    def test_twilio_routes_are_not_found(self, test_client: TestClient) -> None:
+        form = {"From": "+15551234567", "To": "+15559999999", "Body": "Book Saturday 8am"}
+        assert test_client.post("/webhooks/twilio/sms", data=form).status_code == 404
+        status = {"MessageSid": "SM123456", "MessageStatus": "delivered"}
+        assert test_client.post("/webhooks/twilio/status", data=status).status_code == 404
 
-        mock_request = MagicMock()
-        mock_request.headers = {
-            "x-forwarded-proto": "https",
-            "x-forwarded-host": "teetime-123.us-central1.run.app",
-            "host": "localhost:8080",
-        }
-        mock_request.url.scheme = "http"
-        mock_request.url.netloc = "localhost:8080"
-        mock_request.url.path = "/webhooks/twilio/sms"
-        mock_request.url.query = ""
+    def test_twilio_provider_module_is_gone(self) -> None:
+        import importlib.util
 
-        result = get_external_url(mock_request)
+        assert importlib.util.find_spec("app.providers.twilio_provider") is None
 
-        assert result == "https://teetime-123.us-central1.run.app/webhooks/twilio/sms"
+    def test_no_twilio_or_user_phone_settings(self) -> None:
+        """USER_PHONE_NUMBER's only reader was the observer's fallback (#178)."""
+        from app.config import Settings
 
-    def test_get_external_url_without_forwarded_headers(self) -> None:
-        """Test URL reconstruction without forwarded headers (local dev)."""
-        from unittest.mock import MagicMock
-
-        from app.api.webhooks import get_external_url
-
-        mock_request = MagicMock()
-        mock_request.headers = {"host": "localhost:8000"}
-        mock_request.url.scheme = "http"
-        mock_request.url.netloc = "localhost:8000"
-        mock_request.url.path = "/webhooks/twilio/sms"
-        mock_request.url.query = ""
-
-        result = get_external_url(mock_request)
-
-        assert result == "http://localhost:8000/webhooks/twilio/sms"
-
-    def test_get_external_url_with_query_string(self) -> None:
-        """Test URL reconstruction preserves query string."""
-        from unittest.mock import MagicMock
-
-        from app.api.webhooks import get_external_url
-
-        mock_request = MagicMock()
-        mock_request.headers = {"host": "example.com"}
-        mock_request.url.scheme = "https"
-        mock_request.url.netloc = "example.com"
-        mock_request.url.path = "/webhooks/twilio/sms"
-        mock_request.url.query = "foo=bar"
-
-        result = get_external_url(mock_request)
-
-        assert result == "https://example.com/webhooks/twilio/sms?foo=bar"
-
-
-class TestWebhookEndpoints:
-    """Tests for Twilio webhook endpoints."""
-
-    def test_incoming_sms_valid(self, test_client: TestClient) -> None:
-        """Test handling a valid incoming SMS."""
-        with patch("app.api.webhooks.sms_service") as mock_sms:
-            mock_sms.validate_request.return_value = True
-            mock_sms.send_sms = AsyncMock(return_value="mock_sid")
-
-            with patch("app.api.webhooks.booking_service") as mock_booking:
-                mock_booking.handle_incoming_message = AsyncMock(
-                    return_value="I'll book that for you!"
-                )
-
-                response = test_client.post(
-                    "/webhooks/twilio/sms",
-                    data={
-                        "From": "+15551234567",
-                        "To": "+15559999999",
-                        "Body": "Book Saturday 8am",
-                    },
-                )
-
-                assert response.status_code == 200
-                mock_booking.handle_incoming_message.assert_called_once_with(
-                    "+15551234567", "Book Saturday 8am", channel="twilio"
-                )
-                mock_sms.send_sms.assert_called_once()
-
-    def test_incoming_sms_invalid_signature(self, test_client: TestClient) -> None:
-        """Test rejecting SMS with invalid signature."""
-        with patch("app.api.webhooks.sms_service") as mock_sms:
-            mock_sms.validate_request.return_value = False
-
-            response = test_client.post(
-                "/webhooks/twilio/sms",
-                data={
-                    "From": "+15551234567",
-                    "To": "+15559999999",
-                    "Body": "Book Saturday 8am",
-                },
-            )
-
-            assert response.status_code == 403
-            assert "Invalid or missing Twilio signature" in response.json()["detail"]
-
-    def test_sms_status_webhook(self, test_client: TestClient) -> None:
-        """Test handling SMS status webhook."""
-        response = test_client.post(
-            "/webhooks/twilio/status",
-            data={
-                "MessageSid": "SM123456",
-                "MessageStatus": "delivered",
-                "To": "+15551234567",
-            },
-        )
-
-        assert response.status_code == 200
-        assert response.json()["status"] == "received"
-
-    def test_sms_status_webhook_with_error(self, test_client: TestClient) -> None:
-        """Test handling SMS status webhook with error code."""
-        response = test_client.post(
-            "/webhooks/twilio/status",
-            data={
-                "MessageSid": "SM123456",
-                "MessageStatus": "failed",
-                "To": "+15551234567",
-                "ErrorCode": "30003",
-            },
-        )
-
-        assert response.status_code == 200
-        assert response.json()["status"] == "received"
+        stale = [
+            name
+            for name in Settings.model_fields
+            if name.startswith("twilio_") or name == "user_phone_number"
+        ]
+        assert stale == []
 
 
 class TestStartupSettlesCancellations:

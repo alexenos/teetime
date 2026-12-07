@@ -87,11 +87,6 @@ def burst_plan_offsets_ms(
 
 
 class Settings(BaseSettings):
-    twilio_account_sid: str = ""
-    twilio_auth_token: str = ""
-    twilio_phone_number: str = ""
-    twilio_channel: str = "whatsapp"  # "sms" or "whatsapp"
-
     discord_bot_token: str = ""
     discord_user_id: str = ""  # Snowflake ID of the (single) user allowed to DM the bot
     # Snowflake ID of a shared channel (e.g. #general) to post outbound
@@ -144,7 +139,7 @@ class Settings(BaseSettings):
     # what local development wants - there is no public URL to register.
     telegram_webhook_base_url: str = ""
 
-    messaging_channel: str = "twilio"  # "twilio", "discord" or "telegram"
+    messaging_channel: str = "telegram"  # "telegram" or "discord"
 
     gemini_api_key: str = ""
     # Floating alias rather than a pinned version: a pinned model (gemini-2.0-flash)
@@ -583,8 +578,6 @@ class Settings(BaseSettings):
     # nowhere near the critical path.
     walden_capture_postrace_sheet: bool = True
 
-    user_phone_number: str = ""
-
     database_url: str = "sqlite+aiosqlite:///./teetime.db"
 
     booking_open_hour: int = 6
@@ -615,9 +608,8 @@ class Settings(BaseSettings):
     # WALDEN_DIRECT_HTTP_BOOKING sat dead in production for months.
     observer_enabled: bool = True
 
-    # Whose due booking tells the observer which date to watch. Empty falls
-    # back to user_phone_number, and if that is empty too the earliest due
-    # booking of the morning is used. When the chosen requester has nothing due
+    # Whose due booking tells the observer which date to watch. Empty means
+    # the earliest due booking of the morning is used. When the chosen requester has nothing due
     # the observer still watches today + days_in_advance, because a non-Friday
     # morning with no booking is still a free control group.
     observer_phone_number: str = ""

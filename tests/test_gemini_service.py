@@ -698,7 +698,7 @@ class TestGeminiServiceParseMessage:
     ) -> None:
         """Slow attempts eat the budget too, not just the backoff sleeps.
 
-        Twilio drops the webhook at ~15s, so the retry loop has to account for
+        The member waits on the webhook reply, so the retry loop has to account for
         how long the calls themselves took - three slow-but-successful attempts
         would otherwise blow the deadline while every attempt "worked".
         """

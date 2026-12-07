@@ -935,7 +935,7 @@ evidence is the provider's own lines:
 |---|---|---|---|
 | Telegram | `api.telegram.org/bot<redacted>/sendMessage "HTTP/1.1 200 OK"` | that line at 4xx, then `Telegram API error sending to chat ...: 4xx {"ok":false,...}` | `Telegram request failed sending to chat ...` (timeout or connection error; the POST may have landed); a 5xx; `Unexpected Telegram sendMessage response ...`, which is logged on a 2xx, so it most likely posted |
 | Discord | the API POST at 2xx | `Discord API error sending to ...` at 4xx | `Discord request failed sending to ...`; a 5xx |
-| SMS | `SMS Status Update - SID: ..., Status: delivered`, only if Twilio's status callback is configured | `Error sending ... to ...`; a status update reading `failed` or `undelivered` | anything else. `twilio_provider.py` logs nothing on success, so an SMS with no status update is unverified, not delivered |
+| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`, then `Could not report ... after 3 attempts`. A booking stored with channel `twilio` reaches no one | none |
 
 Expect at least one send per booking in the batch; a long message split into
 chunks sends more. Fewer sends than bookings, or a Not delivered line, is a
@@ -948,7 +948,7 @@ concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
 the task. Cloud Logging does:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
