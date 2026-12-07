@@ -948,7 +948,7 @@ concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
 the task. Cloud Logging does:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
