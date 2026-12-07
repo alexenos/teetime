@@ -393,7 +393,7 @@ the bot says so rather than applying it to the admin's own history.
 ## How it maps onto the existing design
 
 - `app/providers/telegram_provider.py` implements the same `SMSProvider`
-  interface Twilio and Discord use; outbound "SMS" become Bot API `sendMessage`
+  interface Discord uses (and Twilio did, until #532); outbound "SMS" become Bot API `sendMessage`
   calls.
 - `POST /webhooks/telegram` in `app/api/webhooks.py` replaces the Discord
   gateway's `on_message`. It verifies the shared secret, checks the allowlist,

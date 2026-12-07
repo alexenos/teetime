@@ -935,7 +935,7 @@ evidence is the provider's own lines:
 |---|---|---|---|
 | Telegram | `api.telegram.org/bot<redacted>/sendMessage "HTTP/1.1 200 OK"` | that line at 4xx, then `Telegram API error sending to chat ...: 4xx {"ok":false,...}` | `Telegram request failed sending to chat ...` (timeout or connection error; the POST may have landed); a 5xx; `Unexpected Telegram sendMessage response ...`, which is logged on a 2xx, so it most likely posted |
 | Discord | the API POST at 2xx | `Discord API error sending to ...` at 4xx | `Discord request failed sending to ...`; a 5xx |
-| SMS | `SMS Status Update - SID: ..., Status: delivered`, only if Twilio's status callback is configured | `Error sending ... to ...`; a status update reading `failed` or `undelivered` | anything else. `twilio_provider.py` logs nothing on success, so an SMS with no status update is unverified, not delivered |
+| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`, then `Could not report ... after 3 attempts`. A booking stored with channel `twilio` reaches no one | none |
 
 Expect at least one send per booking in the batch; a long message split into
 chunks sends more. Fewer sends than bookings, or a Not delivered line, is a

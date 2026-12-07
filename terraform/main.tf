@@ -82,8 +82,9 @@ locals {
   # least-privilege actually matters.
   #
   # The three TWILIO_* secrets and USER_PHONE_NUMBER were removed with Twilio
-  # support (#178). Removing them here deleted them, and every version, on
-  # the apply that followed the merge.
+  # support (#178, #532). Removing them here deletes them, and every version,
+  # on the apply after that merge; the build log's "Apply complete" line
+  # records the destroys.
   secrets = concat([
     "GEMINI_API_KEY",
     "WALDEN_MEMBER_NUMBER",

@@ -84,5 +84,5 @@ For Cloud Run, add the two secrets and set
   `booking_service.handle_incoming_message()` along with the channel they
   arrived in.
 - The `phone_number` identifier field now carries your Discord user ID
-  (a numeric snowflake, fits the existing schema). Twilio remains available
-  by setting `MESSAGING_CHANNEL=twilio`.
+  (a numeric snowflake, fits the existing schema). Twilio was removed in
+  #532 (#178); `MESSAGING_CHANNEL` accepts only `telegram` or `discord`.
