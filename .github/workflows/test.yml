@@ -68,11 +68,30 @@ jobs:
       # /usr/bin/google-chrome and Selenium prefers a chromedriver already on
       # PATH - both of which are the runner image's, not this step's, and a
       # major version apart from it.
+      #
+      # The version is a number, not the channel name `stable` (#542). For a
+      # channel, setup-chrome takes the browser from Google's
+      # google-chrome-stable_current .deb but the driver from Chrome for
+      # Testing's Stable channel, and the two are published separately: on
+      # 2026-12-10 that paired Chrome 159 with ChromeDriver 160 and every
+      # browser test failed to start a session. A numeric version is resolved
+      # by Chrome for Testing for both, so they come from one build. Reading
+      # Stable's number here keeps tracking the current stable release, as the
+      # Dockerfile's unpinned Debian chromium does, without a pin to bump.
+      - name: Resolve the Chrome for Testing stable version
+        id: chrome-version
+        run: |
+          version=$(curl -fsSL --retry 3 \
+            https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json \
+            | jq -er '.channels.Stable.version')
+          echo "Chrome for Testing Stable: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Install Chrome for the browser integration tests
         id: setup-chrome
         uses: browser-actions/setup-chrome@v1
         with:
-          chrome-version: stable
+          chrome-version: ${{ steps.chrome-version.outputs.version }}
           install-chromedriver: true
 
       - name: Run tests with pytest
