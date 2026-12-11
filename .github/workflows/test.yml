@@ -63,7 +63,8 @@ jobs:
       # skips when it is missing (CI is set by Actions) - see #159.
       #
       # install-chromedriver gives a driver matched to the Chrome installed
-      # here. Both paths are then handed to pytest explicitly: left to their
+      # here only when chrome-version is a full version number; see below.
+      # Both paths are then handed to pytest explicitly: left to their
       # own lookups, chromedriver resolves the browser to
       # /usr/bin/google-chrome and Selenium prefers a chromedriver already on
       # PATH - both of which are the runner image's, not this step's, and a
@@ -74,10 +75,14 @@ jobs:
       # google-chrome-stable_current .deb but the driver from Chrome for
       # Testing's Stable channel, and the two are published separately: on
       # 2026-12-10 that paired Chrome 159 with ChromeDriver 160 and every
-      # browser test failed to start a session. A numeric version is resolved
-      # by Chrome for Testing for both, so they come from one build. Reading
-      # Stable's number here keeps tracking the current stable release, as the
-      # Dockerfile's unpinned Debian chromium does, without a pin to bump.
+      # browser test failed to start a session. With a full version number,
+      # setup-chrome downloads both from that one Chrome for Testing build:
+      # observed in #543's run 48616371524, where both came from
+      # chrome-for-testing-public/159.0.8154.59/. Reading Stable's number
+      # here tracks Chrome for Testing's Stable without a pin to bump. That
+      # is not the browser production runs: the Dockerfile installs Debian's
+      # chromium, which follows Debian's schedule and can be a major version
+      # or more away from it.
       - name: Resolve the Chrome for Testing stable version
         id: chrome-version
         run: |
@@ -85,6 +90,14 @@ jobs:
             https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions.json \
             | jq -er '.channels.Stable.version')
           echo "Chrome for Testing Stable: $version"
+          # Stable's version is a.b.c.d. Anything else means the response
+          # changed, and a bare number or a word would be read by
+          # setup-chrome as a snapshot or a channel, which can bring back the
+          # unmatched pair above; fail here instead.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::unexpected Chrome for Testing version: $version"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Chrome for the browser integration tests
