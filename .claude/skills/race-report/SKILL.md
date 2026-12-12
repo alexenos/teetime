@@ -969,12 +969,13 @@ run after the `RACER: task N/M finished` line, so neither of those is a safe
 bound. Neither is the 06:28 schedule plus the task timeout: the racer has started
 late before (2026-09-18), and nothing guarantees every task starts at the same
 instant. Use the run's own last line, which no send can follow. `<racer end>` is
-the timestamp this prints (the newest racer line within two hours of the window;
-each task is killed at `timeout = "1500s"`, `terraform/racer.tf`, so a run
-ends well inside that):
+the timestamp this prints: the newest racer line before the next morning's run,
+which starts at 06:28, so `<window + 23 h>` stays clear of it. The execution's
+own completion time would be exact, but `gcloud run jobs executions list` is
+denied to the session account (`run.executions.list`, checked 2026-12-12).
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 2 h>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 23 h>"' \
   --project=gen-lang-client-0822973627 --order=desc --limit=1 --format='value(timestamp)'
 ```
 
