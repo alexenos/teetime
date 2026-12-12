@@ -958,7 +958,7 @@ concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
 the task. Cloud Logging does:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<window + 25 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<racer start + 25 min>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
@@ -966,9 +966,20 @@ gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name=
 The upper bound covers the whole run. A race still going a minute after the
 window sends after `<window + 1 min>`, and the leftover races (`_race_leftovers`)
 run after the `RACER: task N/M finished` line, so neither of those is a safe
-bound. The racer's task timeout is `1500s` (`terraform/racer.tf`) from its 06:28 start, so no
-racer line can be later than `<window + 25 min>`. If the output reaches `--limit`,
-raise it rather than narrowing the window.
+bound. Each task is killed at `timeout = "1500s"` (`terraform/racer.tf`) and
+every task starts at once (`parallelism = task_count`), so no racer line can be
+later than 25 minutes after the execution's first line. Anchor on that line, not
+on the 06:28 schedule: the racer has started late before (2026-09-18).
+`<racer start>` is the timestamp this prints (the oldest racer line from an hour
+before the window):
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 2 h>"' \
+  --project=gen-lang-client-0822973627 --order=asc --limit=1 --format='value(timestamp)'
+```
+
+If the delivery query's output reaches `--limit`, raise it rather than narrowing
+the window.
 
 `RACER: task N/M claimed 1 booking(s) ['<id>']` then maps the task index to its
 booking. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
