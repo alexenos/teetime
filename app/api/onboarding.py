@@ -105,11 +105,11 @@ def _page(nonce: str) -> str:
 <form id="form" autocomplete="on" novalidate>
   <label for="login">Walden member number</label>
   <input id="login" name="login" type="text" autocomplete="username" autocapitalize="none"
-         spellcheck="false" maxlength="128" required>
+         autocorrect="off" spellcheck="false" maxlength="128" required>
   <label for="password">Walden password</label>
   <div class="pw">
     <input id="password" name="password" type="password" autocomplete="current-password"
-           autocapitalize="none" spellcheck="false" maxlength="256" required>
+           autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="256" required>
     <button id="reveal" type="button" aria-label="Show password" aria-pressed="false"
             aria-controls="password">
       <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -157,11 +157,11 @@ def _page(nonce: str) -> str:
   function setRevealed(on) {{
     password.type = on ? "text" : "password";
     reveal.setAttribute("aria-pressed", on ? "true" : "false");
-    reveal.setAttribute("aria-label", on ? "Hide password" : "Show password");
   }}
+  // Keep focus where it was, so a tap neither opens nor closes the keyboard.
+  reveal.addEventListener("mousedown", function (ev) {{ ev.preventDefault(); }});
   reveal.addEventListener("click", function () {{
     setRevealed(password.type === "password");
-    password.focus();
   }});
   function show(text, cls) {{ result.textContent = text; result.className = cls || ""; }}
   function close() {{

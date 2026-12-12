@@ -628,6 +628,13 @@ class TestSetupPage:
         assert 'aria-pressed="false"' in html
         assert "onclick" not in html  # the CSP allows no inline handlers
 
+    def test_neither_field_is_autocorrected(self, client: TestClient) -> None:
+        # Once revealed the password is a text field, which iOS would otherwise
+        # autocorrect; the member number is one already. Either change would
+        # send Walden something other than what the member typed.
+        html = client.get("/onboarding/walden").text
+        assert html.count('autocorrect="off"') == 2
+
 
 class TestSetupSubmit:
     def post(self, client: TestClient, body: object, init: str | None = None):  # type: ignore[no-untyped-def]
