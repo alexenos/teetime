@@ -935,7 +935,17 @@ evidence is the provider's own lines:
 |---|---|---|---|
 | Telegram | `api.telegram.org/bot<redacted>/sendMessage "HTTP/1.1 200 OK"` | that line at 4xx, then `Telegram API error sending to chat ...: 4xx {"ok":false,...}` | `Telegram request failed sending to chat ...` (timeout or connection error; the POST may have landed); a 5xx; `Unexpected Telegram sendMessage response ...`, which is logged on a 2xx, so it most likely posted |
 | Discord | the API POST at 2xx | `Discord API error sending to ...` at 4xx | `Discord request failed sending to ...`; a 5xx |
-| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`, then `Could not report ... after 3 attempts`. A booking stored with channel `twilio` reaches no one | none |
+| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`. A booking stored with channel `twilio` reaches no one | none |
+
+**`Could not report ... after 3 attempts` is not a race-path line.** The
+normal send in `app/api/jobs.py` goes out once and its result is discarded, so a
+failed race-path send logs only the provider's own line above. The three-attempt
+line comes from `BookingService._notify_with_retry`, which sends the
+result-delayed notice, the notice for a booking the batch left unaccounted for
+(including the racer's own notices for a group it did not race or that failed
+around its race, `app/racer/run.py`), and the results of a batch run in the service's background.
+In the racer's logs it means one of the first two failed three times, not the
+ordinary confirmation.
 
 Expect at least one send per booking in the batch; a long message split into
 chunks sends more. Fewer sends than bookings, or a Not delivered line, is a
@@ -948,10 +958,29 @@ concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
 the task. Cloud Logging does:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<racer end>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
+
+The upper bound covers the whole run. A race still going a minute after the
+window sends after `<window + 1 min>`, and the leftover races (`_race_leftovers`)
+run after the `RACER: task N/M finished` line, so neither of those is a safe
+bound. Neither is the 06:28 schedule plus the task timeout: the racer has started
+late before (2026-09-18), and nothing guarantees every task starts at the same
+instant. Use the run's own last line, which no send can follow. `<racer end>` is
+the timestamp this prints: the newest racer line before the next morning's run,
+which starts at 06:28, so `<window + 23 h>` stays clear of it. The execution's
+own completion time would be exact, but `gcloud run jobs executions list` is
+denied to the session account (`run.executions.list`, checked 2026-12-12).
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 23 h>"' \
+  --project=gen-lang-client-0822973627 --order=desc --limit=1 --format='value(timestamp)'
+```
+
+If the delivery query's output reaches `--limit`, raise it rather than narrowing
+the window.
 
 `RACER: task N/M claimed 1 booking(s) ['<id>']` then maps the task index to its
 booking. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
