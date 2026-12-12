@@ -618,6 +618,16 @@ class TestSetupPage:
         assert 'autocomplete="username"' in html
         assert 'autocomplete="current-password"' in html
 
+    def test_password_can_be_shown_and_starts_hidden(self, client: TestClient) -> None:
+        # #553: a show/hide toggle lets a member check what they typed. It is a
+        # plain button, so tapping it never submits the form, and the field
+        # loads hidden.
+        html = client.get("/onboarding/walden").text
+        assert 'id="password" name="password" type="password"' in html
+        assert '<button id="reveal" type="button" aria-label="Show password"' in html
+        assert 'aria-pressed="false"' in html
+        assert "onclick" not in html  # the CSP allows no inline handlers
+
 
 class TestSetupSubmit:
     def post(self, client: TestClient, body: object, init: str | None = None):  # type: ignore[no-untyped-def]
