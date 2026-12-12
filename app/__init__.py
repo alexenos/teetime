@@ -2,4 +2,4 @@
 # Versioning; operations/versioning.md says which part a PR bumps. pyproject.toml
 # carries a frozen version that is not bumped, to keep the Docker dependency
 # layer cached (#424).
-__version__ = "2.0.0"
+__version__ = "2.1.0"
