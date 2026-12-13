@@ -329,10 +329,16 @@ resource "google_cloud_run_v2_service" "teetime" {
           cpu    = var.cloud_run_cpu
           memory = var.cloud_run_memory
         }
-        # The Discord gateway holds a WebSocket outside of any HTTP request;
-        # with the default (cpu_idle = true) the instance is CPU-throttled
-        # between requests and the gateway connection starves.
-        cpu_idle = var.messaging_channel == "discord" ? false : true
+        # CPU stays allocated for the instance's whole life, not only during
+        # requests. Two things run outside any HTTP request: the Discord
+        # gateway's WebSocket, and an ad-hoc booking, which the Telegram webhook
+        # starts as a background task after it has already answered 200. With
+        # cpu_idle = true both are CPU-throttled; on 2026-12-13 a throttled
+        # ad-hoc booking's Chrome never started (DevToolsActivePort file doesn't
+        # exist). While cloud_run_min_instances is 0 an idle service still scales
+        # to zero, so the cost is only the minutes an instance stays up; at 1
+        # (required for Discord) it is billed around the clock.
+        cpu_idle = false
       }
 
       # Shared with the racer job - see local.booking_env.
