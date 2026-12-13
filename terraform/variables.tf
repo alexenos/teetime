@@ -152,8 +152,9 @@ variable "messaging_channel" {
   description = <<-EOT
     Where a conversation with no channel recorded of its own is answered:
     "telegram" (default, HTTP webhooks, no always-on instance needed),
-    or "discord" (gateway runs in-process, requires min/max instances = 1 and
-    always-on CPU - see cloud_run_min_instances). Twilio was removed (#178).
+    or "discord" (gateway runs in-process, requires min/max instances = 1 -
+    see cloud_run_min_instances). Twilio was removed (#178). CPU allocation
+    does not depend on this: cpu_idle is false for every channel (main.tf).
 
     Telegram itself is controlled independently by telegram_enabled; this
     variable only decides the fallback channel and, for "discord" alone,
@@ -163,7 +164,7 @@ variable "messaging_channel" {
   default     = "telegram"
 
   validation {
-    # Matched exactly (not case-folded) by both the cpu_idle expression here
+    # Matched exactly (not case-folded) by the "discord" checks in main.tf
     # and settings.messaging_channel in the app, so a near-miss like "Discord"
     # would silently run with no gateway at all.
     condition     = contains(["discord", "telegram"], var.messaging_channel)

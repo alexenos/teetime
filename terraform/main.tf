@@ -335,8 +335,9 @@ resource "google_cloud_run_v2_service" "teetime" {
         # starts as a background task after it has already answered 200. With
         # cpu_idle = true both are CPU-throttled; on 2026-12-13 a throttled
         # ad-hoc booking's Chrome never started (DevToolsActivePort file doesn't
-        # exist). cloud_run_min_instances is 0, so an idle service still scales to
-        # zero and the cost is only the minutes an instance stays up.
+        # exist). While cloud_run_min_instances is 0 an idle service still scales
+        # to zero, so the cost is only the minutes an instance stays up; at 1
+        # (required for Discord) it is billed around the clock.
         cpu_idle = false
       }
 
