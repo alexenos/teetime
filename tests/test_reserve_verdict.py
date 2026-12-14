@@ -189,7 +189,7 @@ class TestSweepLadder:
         offsets = config.walden_burst_offsets_ms()
         aim_ms = config.walden_window_opens_offset_ms + config.walden_reserve_aim_margin_ms
         plan = [aim_ms + offset for offset in offsets]
-        # The plan since 2.1.2, in ms past 06:30:00: one even grid every 50ms
+        # The plan since 2.2.0, in ms past 06:30:00: one even grid every 50ms
         # from +705 to +1055. It was every 10ms from +745 to +1015 (28 members)
         # from 2026-10-17, and 815..975 every 20ms, 975..1035 every 5ms and
         # 1055..1175 every 20ms from 2026-09-25 to 2026-10-16. The grid is laid

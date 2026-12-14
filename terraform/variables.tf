@@ -481,7 +481,7 @@ variable "walden_reserve_aim_margin_ms" {
 #
 #   705, 755, ... 1055      every 50ms   8 members
 #
-# 8 members, since 2.1.2 (28 every 10ms from +745 to +1015 before that).
+# 8 members, since 2.2.0 (28 every 10ms from +745 to +1015 before that).
 # Every one asks for the target; the serial fallback walk runs after the burst.
 # The whole plan moves with walden_window_opens_offset_ms, so once the gate is
 # measured, moving that default re-centres the burst on it. Keep every

@@ -49,7 +49,8 @@ The burst is one plan, every weekday, every task:
 |---|---|---|---|
 | +705 .. +1055 | 8 | 50 ms | measure without queueing the club: a gate inside this range gets a bracket 50 ms wide |
 
-*Since 2.1.2.* From 2026-10-17 to 2.1.1 the plan was 28 members every 10 ms from
+*Since 2.2.0* (first merged as 2.1.2, #559, 2026-12-14 02:03Z; relabelled before
+any race ran). From 2026-10-17 to 2.1.1 the plan was 28 members every 10 ms from
 +745 to +1015. From 2026-09-27 to 2026-10-16 (twelve won races, seven mornings)
 it was 8 members every 20 ms from +815, 13 every 5 ms from +975 to +1035 and 7
 every 20 ms to +1175.
