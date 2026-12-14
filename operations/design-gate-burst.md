@@ -47,33 +47,46 @@ The burst is one plan, every weekday, every task:
 
 | part | members | spacing | purpose |
 |---|---|---|---|
-| +745 .. +1015 | 28 | 10 ms | measure: a gate that falls inside this range gets a bracket 10 ms wide |
+| +705 .. +1055 | 8 | 50 ms | measure without queueing the club: a gate inside this range gets a bracket 50 ms wide |
 
-*Since 2026-10-17.* Until 2026-10-16 (twelve won races, seven mornings) the plan
-was 8 members every 20 ms from +815, 13 every 5 ms from +975 to +1035 and 7 every
-20 ms to +1175.
+*Since 2.1.2.* From 2026-10-17 to 2.1.1 the plan was 28 members every 10 ms from
++745 to +1015. From 2026-09-27 to 2026-10-16 (twelve won races, seven mornings)
+it was 8 members every 20 ms from +815, 13 every 5 ms from +975 to +1035 and 7
+every 20 ms to +1175.
 
-28 members, all for the target. The grid is even on the aim (+1005), so it
-reaches +1015 and not +1010. The floor is 70 ms under the lowest first ask that
-has won (+815, three Friday races), the top covers the latest bracket seen
-((+1005, +1010]), and the old +1055 .. +1175 tail never won. It is a measuring
-plan: once enough mornings bracket the gate, the span can be narrowed and the
-member count reduced. Finer than 10 ms is not worth a member while the clock
-offset behind each morning's lead is only measured to about +-20 ms.
+8 members, all for the target. The grid is even on the aim (+1005), so it sits
+on 05 and 55: +705, +755, ... +1055.
 
-What this establishes and what it does not. Established, from twelve races: no
-gate has been bracketed outside +815 .. +1010, so the range covers every gate
-seen. Hypothesis: that it will keep doing so. A gate before +745 would be
-granted on the first ask with no refusal before it (an upper bound only, as
-the Friday first-ask wins were); a gate after +1015 would leave the burst with
-no grant, and the serial walk would take over. Either outcome is a signal to
-move the range, not a bracket. The serial fallback walk runs after the burst,
-unchanged. Each member is sent at its instant minus the day's clock-offset lead,
-as before.
+Why it shrank. Established, from 47 burst slots between 2026-09-27 and
+2026-12-11:
+
+- The 28-member burst raised the club's round trip from about 0.6 s to about
+  4 s, and answers stopped returning in send order (rank correlation about 0.6
+  before, 0.25 under the burst).
+- The measured gate moved with the burst. The median first grant was +856
+  under +815 .. +1175 and +786 under +745 .. +1015: the start moved 70 ms and
+  the grants moved 70 ms.
+- 95 of 193 refusals of asks sent before the winning ask were answered after
+  the winner's grant. Those refusals may mean "taken by us", not "closed", so a
+  bracket's lower edge under the burst is not trustworthy.
+
+Hypothesis: the club judges an ask when it processes it, not when it arrives,
+and our own burst is most of the queue. This plan tests that. If it holds,
+round trips should stay near the unloaded 0.6 s and refusals should come back
+before the grant, and then the bracket can be believed. The cost is
+resolution: a grant can land up to 50 ms after the gate instead of 10 ms. That
+matters only against a rival faster than 50 ms, and none has been established.
+
+A gate before +705 would be granted on the first ask with no refusal before it
+(an upper bound only); a gate after +1055 would leave the burst with no grant,
+and the serial walk would take over. Either outcome is a signal to move the
+range, not a bracket. The serial fallback walk runs after the burst, unchanged.
+Each member is sent at its instant minus the day's clock-offset lead, as
+before.
 
 The shape is five settings around the aim (`walden_burst_start_before_aim_ms`
-260, `walden_burst_end_after_aim_ms` 10, `walden_burst_dense_half_width_ms` 260,
-`walden_burst_dense_spacing_ms` 10, `walden_burst_sparse_spacing_ms` 20), so the
+300, `walden_burst_end_after_aim_ms` 50, `walden_burst_dense_half_width_ms` 300,
+`walden_burst_dense_spacing_ms` 50, `walden_burst_sparse_spacing_ms` 20), so the
 whole plan moves with the gate setting. The dense part is as wide as the whole
 span, so the sparse spacing never applies. `burst_plan_offsets_ms()` in
 `app/config.py` turns them into the member list.
