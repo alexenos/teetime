@@ -479,19 +479,18 @@ variable "walden_reserve_aim_margin_ms" {
 #
 # With the defaults and a +1005 aim, in ms past 06:30:00:
 #
-#   815, 835, ... 955       every 20ms   8 members
-#   975, 980, ... 1035      every 5ms   13 members
-#   1055, 1075, ... 1175    every 20ms   7 members
+#   705, 755, ... 1055      every 50ms   8 members
 #
-# 28 members. Every one asks for the target; the serial fallback walk runs after
-# the burst. The whole plan moves with walden_window_opens_offset_ms, so once the
-# gate is measured, moving that default re-centres the burst on it. Keep every
+# 8 members, since 2.1.2 (28 every 10ms from +745 to +1015 before that).
+# Every one asks for the target; the serial fallback walk runs after the burst.
+# The whole plan moves with walden_window_opens_offset_ms, so once the gate is
+# measured, moving that default re-centres the burst on it. Keep every
 # default equal to its counterpart in app/config.py.
 
 variable "walden_burst_start_before_aim_ms" {
-  description = "How far before the aim the burst's first member is due: 260 puts it at +745 against a +1005 aim, 70ms under the lowest first ask that has won (+815). The span below the aim is where the gate is searched for."
+  description = "How far before the aim the burst's first member is due: 300 puts it at +705 against a +1005 aim, 41ms under the earliest grant on record (+746). The span below the aim is where the gate is searched for."
   type        = number
-  default     = 260
+  default     = 300
 
   validation {
     condition     = var.walden_burst_start_before_aim_ms == floor(var.walden_burst_start_before_aim_ms) && var.walden_burst_start_before_aim_ms >= 0 && var.walden_burst_start_before_aim_ms <= 1000
@@ -500,9 +499,9 @@ variable "walden_burst_start_before_aim_ms" {
 }
 
 variable "walden_burst_end_after_aim_ms" {
-  description = "How far after the aim the burst may reach: 10 allows members up to +1015 against a +1005 aim, covering the latest gate bracket seen (+1005, +1010]. The old +1055..+1175 tail never won in twelve races."
+  description = "How far after the aim the burst may reach: 50 allows members up to +1055 against a +1005 aim, so a gate at the nominal +1000 to +1010 still has a member after it."
   type        = number
-  default     = 10
+  default     = 50
 
   validation {
     condition     = var.walden_burst_end_after_aim_ms == floor(var.walden_burst_end_after_aim_ms) && var.walden_burst_end_after_aim_ms >= 0 && var.walden_burst_end_after_aim_ms <= 3000
@@ -511,9 +510,9 @@ variable "walden_burst_end_after_aim_ms" {
 }
 
 variable "walden_burst_dense_half_width_ms" {
-  description = "Half-width of the burst's dense part around the aim: 260 makes the dense part as wide as the whole span (+745 to +1015 against a +1005 aim, clipped by the end above), so the burst is one even grid. Wherever the gate falls inside it, some member arrives within one dense spacing after it."
+  description = "Half-width of the burst's dense part around the aim: 300 makes the dense part as wide as the whole span (+705 to +1055 against a +1005 aim, clipped by the end above), so the burst is one even grid. Wherever the gate falls inside it, some member arrives within one dense spacing after it."
   type        = number
-  default     = 260
+  default     = 300
 
   validation {
     condition     = var.walden_burst_dense_half_width_ms == floor(var.walden_burst_dense_half_width_ms) && var.walden_burst_dense_half_width_ms >= 0 && var.walden_burst_dense_half_width_ms <= 500
@@ -522,9 +521,9 @@ variable "walden_burst_dense_half_width_ms" {
 }
 
 variable "walden_burst_dense_spacing_ms" {
-  description = "Spacing of the burst's dense part, and so how far after the gate its first member can land at worst. 10 gives every morning a gate bracket 10ms wide; the clock offset behind each morning's lead is only measured to about +-20ms, so finer is not worth a member."
+  description = "Spacing of the burst's dense part, and so how far after the gate its first member can land at worst. 50 keeps the burst to 8 members, so the club is not queued by our own asks and their answers can be read in order; 10ms brackets under a 28-member burst moved with the burst's start."
   type        = number
-  default     = 10
+  default     = 50
 
   validation {
     condition     = var.walden_burst_dense_spacing_ms == floor(var.walden_burst_dense_spacing_ms) && var.walden_burst_dense_spacing_ms >= 1 && var.walden_burst_dense_spacing_ms <= 100
