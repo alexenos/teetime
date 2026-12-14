@@ -468,7 +468,7 @@ class Settings(BaseSettings):
     # the end), so the sparse spacing never applies and the plan is one even
     # grid. The aim is on it (+1005), which is why the grid sits on 05 and 55.
     #
-    # Why this shape, since 2.1.2. Established, from 47 burst slots between
+    # Why this shape, since 2.2.0. Established, from 47 burst slots between
     # 2026-09-27 and 2026-12-11: a 28-member burst raised the club's round trip
     # from about 0.6s to about 4s and its answers stopped coming back in send
     # order (rank correlation about 0.6 -> 0.25). The measured gate moved with
