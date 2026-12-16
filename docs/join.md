@@ -89,13 +89,13 @@ Send these to the bot in your private chat:
 |---|---|
 | `/status` | Says whether your login is connected and when Walden last accepted it. It never shows the login itself. |
 | `/login` | Opens the form again. Use it after you change your Walden password. |
-| `/forget` | Deletes your saved login, cancels bookings the bot hasn't made yet, and takes your name and Telegram account off your booking history. It asks you to confirm first. |
+| `/forget` | Deletes your saved login, cancels bookings the bot hasn't made yet, and takes your name and Telegram account off your booking history. A booking still to be played keeps your Telegram account until a day or so after it is played. It asks you to confirm first. |
 
-If you leave the group, the bot deletes your login and cancels those bookings
-automatically, but your booking history keeps your Telegram account. If you want
-that removed too, send `/forget confirm` **before** you leave, because the bot
-stops answering you afterwards. Tee times already reserved at the club are yours either
-way. Cancel those with the club if you need to.
+**Before you leave the group, send `/forget confirm`.** Leaving on its own
+deletes your login and cancels those bookings, but your booking history keeps
+your Telegram account, and the bot stops answering you afterwards. Tee times
+already reserved at the club are yours either way. Cancel those with the club if
+you need to.
 
 ## Questions
 
