@@ -50,6 +50,13 @@ admin ask the bot to book on your behalf.
 - **It is checked with Walden before it is saved,** and it is never shown back
   to you or anyone else.
 
+**One exception, for now.** The bot is still moving to that key from an older
+one. A login saved before the move may still be encrypted only with the older
+key, and each login saved since also keeps a backup copy under it. The person
+who runs the bot has a copy of the older key, and reading a login with it would
+not be recorded. When the move is finished, the older key and the backup copies
+are deleted, and this paragraph goes with them.
+
 The code that handles your login is public:
 [github.com/alexenos/teetime](https://github.com/alexenos/teetime).
 
@@ -116,9 +123,9 @@ about a week.
 
 **Leaving the group** deletes your saved Walden login and cancels bookings the
 bot has not made yet. It does **not** take your identity off your booking
-history. If you want that too, send `/forget` **before** you leave: afterwards
-the bot no longer answers you. If you have already left, ask to rejoin, then
-send it.
+history. If you want that too, send `/forget confirm` **before** you leave:
+afterwards the bot no longer answers you. If you have already left, ask to
+rejoin, then send it.
 
 For anything else, ask the person who invited you.
 

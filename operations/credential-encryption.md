@@ -109,8 +109,9 @@ Two consequences:
    Then a follow-up change removes
    `CREDENTIAL_ENCRYPTION_KEY` from `terraform/main.tf`, which deletes the
    secret and its versions. It must also loosen the precondition that ties
-   `admin_proxy_enabled` to `credential_store_enabled`. Delete any local copy
-   in `.env` as well. Until then, the old key could still decrypt those
+   `admin_proxy_enabled` to `credential_store_enabled`. Remove the "One
+   exception, for now" paragraph from `docs/privacy.md` in the same change.
+   Delete any local copy in `.env` as well. Until then, the old key could still decrypt those
    members' **old** ciphertexts, if anyone kept a database backup.
 
 ## Mechanics

@@ -8,8 +8,9 @@ permalink: /join/
 
 The bot books Northgate tee times for you the moment reservations open, 7 days
 ahead at 6:30am. It books under **your own** Walden membership, so you connect
-your Walden login once. You do that yourself, and nobody else sees it, including
-the person who invited you.
+your Walden login once. You do that yourself, and the bot never shows it to
+anyone, including the person who invited you. The
+[Privacy Policy](/teetime/privacy/) says how it is protected.
 
 You need about ten minutes, your phone, and your Walden member number and
 password.
@@ -92,8 +93,8 @@ Send these to the bot in your private chat:
 
 If you leave the group, the bot deletes your login and cancels those bookings
 automatically, but your booking history keeps your Telegram account. If you want
-that removed too, send `/forget` **before** you leave, because the bot stops
-answering you afterwards. Tee times already reserved at the club are yours either
+that removed too, send `/forget confirm` **before** you leave, because the bot
+stops answering you afterwards. Tee times already reserved at the club are yours either
 way. Cancel those with the club if you need to.
 
 ## Questions
