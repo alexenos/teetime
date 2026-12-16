@@ -117,8 +117,8 @@ about a week.
 **Leaving the group** deletes your saved Walden login and cancels bookings the
 bot has not made yet. It does **not** take your identity off your booking
 history. If you want that too, send `/forget` **before** you leave: afterwards
-the bot no longer answers you. If you have already left, ask the person who
-invited you.
+the bot no longer answers you. If you have already left, ask to rejoin, then
+send it.
 
 For anything else, ask the person who invited you.
 
