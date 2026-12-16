@@ -23,14 +23,27 @@ To keep your phone number private from other group members, go to
 **Settings → Privacy and Security → Phone Number** and set **Who can see my phone
 number** to **Nobody**.
 
-## 2. Join the group
+## 2. Get your invite link
 
-Tap the invite link you were sent, then **Request to Join**. You'll be let in
-once your request is approved, usually within the day.
+The group is private, so you can't find it by searching Telegram. You need an
+invite link, and it isn't posted on this page.
+
+- **Already have one?** It starts with `https://t.me/`. Go to step 3.
+- **Don't have one?** Ask the person who told you about the bot. Tell them the
+  name you use on Telegram, so your request is recognised when it arrives.
+
+Please don't pass the link on. If someone else wants to join, have them ask too.
+
+## 3. Join the group
+
+1. On the phone where you installed Telegram, tap the invite link. It opens the
+   group in Telegram.
+2. Tap **Request to Join**. You'll be let in once your request is approved,
+   usually within the day.
 
 When you're in, the bot posts a welcome message in the group with a link.
 
-## 3. Connect your Walden account
+## 4. Connect your Walden account
 
 1. Tap the link in the welcome message. It opens a private chat with the bot.
    Tap **Start**.
@@ -49,16 +62,21 @@ When you're in, the bot posts a welcome message in the group with a link.
 **Never send your password as a chat message**, to the bot or to anyone. The form
 is the only place it goes.
 
-## 4. Book a tee time
+## 5. Book a tee time
 
 In your private chat with the bot, just say what you want:
 
 - `Book Saturday 8am for 4 players`
 - `Book 9/20 at 12p for 2`
 
-The bot confirms the details. If that exact time isn't on the tee sheet, it
-offers the nearest real ones. At 6:30am on the day reservations open, it races
-for your time and tells you what it got.
+If that exact time isn't on the tee sheet, the bot offers the nearest real ones.
+Then it repeats the details and asks you to confirm. **Reply `yes`, or nothing is
+booked.** At 6:30am on the day reservations open, it races for your time and
+tells you what it got. If reservations for that day are already open, it books
+straight away instead.
+
+You can hold one tee time per day. If you ask for a second on the same day, the
+bot asks whether to replace the first.
 
 You can also ask in the group. Start your message by tagging the bot.
 
@@ -70,11 +88,13 @@ Send these to the bot in your private chat:
 |---|---|
 | `/status` | Says whether your login is connected and when Walden last accepted it. It never shows the login itself. |
 | `/login` | Opens the form again. Use it after you change your Walden password. |
-| `/forget` | Deletes your saved login and cancels bookings the bot hasn't made yet. It asks you to confirm first. |
+| `/forget` | Deletes your saved login, cancels bookings the bot hasn't made yet, and takes your name and Telegram account off your booking history. It asks you to confirm first. |
 
-If you leave the group, the bot does the same as `/forget` automatically.
-Tee times already reserved at the club are yours either way. Cancel those with
-the club if you need to.
+If you leave the group, the bot deletes your login and cancels those bookings
+automatically, but your booking history keeps your Telegram account. If you want
+that removed too, send `/forget` **before** you leave, because the bot stops
+answering you afterwards. Tee times already reserved at the club are yours either
+way. Cancel those with the club if you need to.
 
 ## Questions
 
