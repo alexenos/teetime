@@ -10,7 +10,8 @@ The member-facing guide is public at `alexenos.github.io/teetime/join/`
 
 ## Before inviting anyone new
 
-All of these must be true. As of 2026-10-03 the last two are not.
+All of these must be true. As of 2026-12-16 the last one is not, and the one
+before it is unproven.
 
 | | Where it stands |
 |---|---|
@@ -19,8 +20,18 @@ All of these must be true. As of 2026-10-03 the last two are not.
 | KMS key created | #255, applied 2026-10-03 18:57Z |
 | KMS turned on (`credential_kms_enabled`) | #260 |
 | Pseudonyms assigned at onboarding | #257 |
-| **A real member has connected a login and raced with it** | Member B's test, after #260 |
-| **The Fernet key is retired**, so no member's login has a copy the maintainer could read | Steps 5–6 of `operations/credential-encryption.md` |
+| **A real member has connected a login and raced with it** | Not shown yet. See below |
+| **The Fernet key is retired**, so no member's login has a copy the maintainer could read | Draft PR #271, held. Steps 3–6 of `operations/credential-encryption.md` |
+
+**Why #271 is held (checked 2026-12-16).** Established from Cloud Logging, over
+30 days: `teetime-run` made KMS `Encrypt` calls (logins saved on 2026-12-13 and
+twice on 2026-12-16), so the audit log is readable, but there is no `Decrypt`
+and no `CREDENTIAL_FALLBACK`. The 2026-12-10 and 2026-12-11 races logged in with
+members' stored logins in that time. Inferred from that: those logins were still
+Fernet-only when they raced, and deleting the key then would have failed them.
+Not established: whose logins have been saved since. `add_walden_credential.py
+list` against production answers that. An empty `CREDENTIAL_FALLBACK` query on
+its own does not show KMS working; look for `Decrypt` too.
 
 Until the Fernet key is retired, every login saved also keeps a Fernet fallback
 copy, which is readable with the hand-made key and not audit-logged. Inviting
@@ -44,7 +55,9 @@ Done on 2026-10-03, except where noted. The details are under "Members group" in
 
 1. **Send them two things,** privately, never in the repository: the
    approval-required invite link, and the guide at
-   `https://alexenos.github.io/teetime/join/`. A message that works:
+   `https://alexenos.github.io/teetime/join/`. The guide cannot carry the link,
+   because the page is public; its step 2 tells anyone without one to ask the
+   person who told them about the bot. A message that works:
 
    > The tee time bot books Northgate times for you at 6:30am, 7 days out. Join
    > here: <invite link>. Then follow https://alexenos.github.io/teetime/join/.
