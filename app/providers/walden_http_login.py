@@ -29,11 +29,22 @@ behave. The form action and hidden fields are parsed from the page rather than
 hardcoded, the same principle walden_http.py follows, so a changed token or an
 added field does not break this.
 
+Walden's page base64-encodes the password in a submit handler
+(``window.btoa(passwordVal)``) before posting it; both login fixtures carry that
+script. A browser runs it, so the Selenium login always sent the encoded form,
+while this module used to send the password as typed. Walden accepts some
+passwords unencoded and refuses others as wrong: on 2026-12-15 (CT), with one
+login entered once, the typed form was rejected and the encoded form accepted,
+and a second login was accepted both ways. How Walden decides is not known;
+sending what the page sends avoids the question.
+
 A rejected login (tests/fixtures/walden_login_rejected.html, captured
 2026-10-03 with one deliberate wrong password) comes back as the login page
 again, signed out, with stock Liferay error markup: an ``alert-danger`` element
-reading "Authentication failed. Please try again." REJECTED requires all of
-those, so a page that is merely unfamiliar is UNKNOWN.
+reading "Authentication failed. Please try again." (On 2026-12-15 it read
+"Incorrect username or password." instead, so the wording is not relied on.)
+REJECTED requires the signed-out form and the alert, so a page that is merely
+unfamiliar is UNKNOWN.
 
 Log safety: the POST body carries the password, so nothing here logs a request
 body, a response body, or an exception that could contain either. httpx's own
@@ -42,6 +53,7 @@ credential).
 """
 
 import asyncio
+import base64
 import logging
 import re
 import urllib.parse
@@ -74,6 +86,11 @@ USER_AGENT = (
 
 # themeDisplay.isSignedIn() as Liferay's theme script renders it.
 _SIGNED_IN = re.compile(r"isSignedIn\s*:\s*function\s*\(\s*\)\s*\{\s*return\s+(true|false)")
+
+# The login page's own script encoding the password before it posts the form.
+# Any btoa call counts, whatever it names its variable: missing a renamed one
+# would report correct passwords as wrong. Each captured login page has one.
+_ENCODES_PASSWORD = re.compile(r"\bbtoa\s*\(")
 
 # Error markup for a failed login. Walden uses stock Liferay's alert-danger
 # (confirmed by the 2026-10-03 capture); the other two are older Liferay
@@ -165,6 +182,23 @@ def parse_login_form(html: str, base_url: str) -> _LoginForm | None:
         login_field=login_field,
         password_field=password_field,
     )
+
+
+def password_as_submitted(html: str, password: str) -> str:
+    """The password as the login page's own script would post it.
+
+    Base64 when the page encodes it (see the module docstring), and unchanged
+    when it does not, so Walden dropping the script does not break the check.
+    ``btoa`` reads each character as one Latin-1 byte and throws on any other
+    character, which leaves the field as typed; so does this.
+    """
+    if _ENCODES_PASSWORD.search(html) is None:
+        return password
+    try:
+        raw = password.encode("latin-1")
+    except UnicodeEncodeError:
+        return password
+    return base64.b64encode(raw).decode("ascii")
 
 
 def _has_error_alert(root: Node) -> bool:
@@ -324,7 +358,8 @@ async def _check(
         if not _same_origin(form.action, base):
             return LoginCheck(LoginOutcome.UNKNOWN, "the login form posts somewhere else"), None
 
-        body = [*form.fields, (form.login_field, login), (form.password_field, password)]
+        submitted = password_as_submitted(page.text, password)
+        body = [*form.fields, (form.login_field, login), (form.password_field, submitted)]
         try:
             result = await client.post(
                 form.action,
