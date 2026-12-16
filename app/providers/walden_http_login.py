@@ -33,16 +33,18 @@ Walden's page base64-encodes the password in a submit handler
 (``window.btoa(passwordVal)``) before posting it; both login fixtures carry that
 script. A browser runs it, so the Selenium login always sent the encoded form,
 while this module used to send the password as typed. Walden accepts some
-passwords unencoded and refuses others as wrong: on 2026-12-16, with one login
-entered once, the typed form was rejected and the encoded form accepted, and a
-second login was accepted both ways. How Walden decides is not known; sending
-what the page sends avoids the question.
+passwords unencoded and refuses others as wrong: on 2026-12-15 (CT), with one
+login entered once, the typed form was rejected and the encoded form accepted,
+and a second login was accepted both ways. How Walden decides is not known;
+sending what the page sends avoids the question.
 
 A rejected login (tests/fixtures/walden_login_rejected.html, captured
 2026-10-03 with one deliberate wrong password) comes back as the login page
 again, signed out, with stock Liferay error markup: an ``alert-danger`` element
-reading "Authentication failed. Please try again." REJECTED requires all of
-those, so a page that is merely unfamiliar is UNKNOWN.
+reading "Authentication failed. Please try again." (On 2026-12-15 it read
+"Incorrect username or password." instead, so the wording is not relied on.)
+REJECTED requires the signed-out form and the alert, so a page that is merely
+unfamiliar is UNKNOWN.
 
 Log safety: the POST body carries the password, so nothing here logs a request
 body, a response body, or an exception that could contain either. httpx's own
@@ -86,7 +88,9 @@ USER_AGENT = (
 _SIGNED_IN = re.compile(r"isSignedIn\s*:\s*function\s*\(\s*\)\s*\{\s*return\s+(true|false)")
 
 # The login page's own script encoding the password before it posts the form.
-_ENCODES_PASSWORD = re.compile(r"\bbtoa\s*\(\s*passwordVal\s*\)")
+# Any btoa call counts, whatever it names its variable: missing a renamed one
+# would report correct passwords as wrong. Each captured login page has one.
+_ENCODES_PASSWORD = re.compile(r"\bbtoa\s*\(")
 
 # Error markup for a failed login. Walden uses stock Liferay's alert-danger
 # (confirmed by the 2026-10-03 capture); the other two are older Liferay

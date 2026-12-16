@@ -88,6 +88,12 @@ class TestPasswordAsSubmitted:
     def test_encoded_as_the_captured_pages_do(self, page: str) -> None:
         assert password_as_submitted(page, "Abcd1234!") == "QWJjZDEyMzQh"
 
+    def test_renamed_variable_still_encodes(self) -> None:
+        """A miss here would tell members their correct password is wrong."""
+        page = LOGIN_PAGE.replace("btoa(passwordVal)", "btoa(password.value)")
+        assert "btoa(password.value)" in page
+        assert password_as_submitted(page, "Abcd1234!") == "QWJjZDEyMzQh"
+
     def test_latin1_matches_btoa(self) -> None:
         # window.btoa("é") is "6Q==": one Latin-1 byte, not two UTF-8 ones.
         assert password_as_submitted(LOGIN_PAGE, "é") == "6Q=="
