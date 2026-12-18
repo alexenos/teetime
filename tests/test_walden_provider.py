@@ -22,6 +22,7 @@ from selenium.common.exceptions import ElementNotInteractableException, WebDrive
 from selenium.webdriver.common.by import By
 
 from app.config import settings
+from app.providers import walden_provider as walden_provider_module
 from app.providers.base import BookingResult
 from app.providers.walden_dom_schema import DOM
 from app.providers.walden_http import DirectHttpError
@@ -1872,12 +1873,13 @@ class TestFindTargetSlotJS:
 
 
 _DOM_SHIM = """
-function slot(timeText, available, course) {
+function slot(timeText, available, course, rowClass) {
   return {
     innerHTML: '<a id="f:teeTimeCourses:' + course + ':teeTimeSlots:1:slotTee:0:reserve_button">',
     textContent: timeText,
     querySelector: function (sel) {
       if (sel === 'label') return {textContent: timeText};
+      if (sel.indexOf('slotTeeDIV') !== -1) return rowClass ? {className: rowClass} : null;
       if (sel.indexOf('reserve_button') !== -1) return {id: 'reserve_' + timeText};
       return null;
     },
@@ -1888,7 +1890,7 @@ function slot(timeText, available, course) {
     }
   };
 }
-var rows = ROWS.map(function (r) { return slot(r[0], r[1], r[2] || '0'); });
+var rows = ROWS.map(function (r) { return slot(r[0], r[1], r[2] || '0', r[3]); });
 global.document = {querySelectorAll: function () { return rows; }};
 var run = new Function(SCRIPT);
 var out = run.apply(null, ARGS);
@@ -1914,12 +1916,14 @@ class TestSlotFinderScript:
         players: int = 4,
         window: int = 32,
         interval: int = 8,
+        row_classes: list[str] | None = None,
     ) -> dict[str, Any]:
         from app.providers.walden_provider import _SLOT_FINDER_JS
 
+        classes = row_classes or [""] * len(rows)
         program = (
             f"const SCRIPT = {json.dumps(_SLOT_FINDER_JS)};\n"
-            f"const ROWS = {json.dumps([[t, n] for t, n in rows])};\n"
+            f"const ROWS = {json.dumps([[t, n, '0', c] for (t, n), c in zip(rows, classes, strict=True)])};\n"
             f"const ARGS = {json.dumps([target.hour, target.minute, players, window, interval, [], '0', 4])};\n"
             + _DOM_SHIM
         )
@@ -1988,6 +1992,76 @@ class TestSlotFinderScript:
         assert self._times(out) == ["08:02"]
         assert not out["candidates"][0]["aligned"]
         assert sum(out["rejected"].values()) == 0
+
+    def test_window_rows_are_tallied_by_state(self) -> None:
+        """Issue #572: the scan says what the window's rows were, not just what survived."""
+        rows = [("7:00 AM", 0), ("8:30 AM", 0), ("8:38 AM", 0), ("8:46 AM", 4), ("8:54 AM", 0)]
+        classes = [
+            "slotTeeDIV ui-state-disabled",  # outside the window: not tallied
+            "slotTeeDIV  ui-state-disabled",
+            "slotTeeDIV\nui-state-disabled",
+            "slotTeeDIV Empty",
+            "slotTeeDIV Reserved",
+        ]
+
+        out = self._scan(rows, time(8, 38), row_classes=classes)
+
+        assert out["windowStates"] == {"disabled": 2, "empty": 1, "reserved": 1}
+
+    def test_a_row_with_no_state_div_is_unread_not_disabled(self) -> None:
+        """A markup change must not read as a closure."""
+        out = self._scan([("8:38 AM", 0)], time(8, 38))
+
+        assert out["windowStates"] == {"unread": 1}
+
+
+class TestClubBlockedBeforeWindow:
+    """Issue #572: only scans before the opening can tell a closure from a loss."""
+
+    TARGET = time(8, 38)
+
+    def _scan_at(self, provider: WaldenGolfProvider, ms: int, states: dict[str, int]) -> None:
+        with patch("app.providers.walden_provider.time_module.time", return_value=ms / 1000):
+            provider._note_window_states(self.TARGET, 32, states)
+
+    def test_all_disabled_before_the_opening_is_blocked(self, provider: WaldenGolfProvider) -> None:
+        self._scan_at(provider, 1_000, {"disabled": 9})
+        self._scan_at(provider, 3_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) == {"disabled": 9}
+
+    def test_disabled_only_after_the_opening_is_a_lost_race(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """2026-12-11: rows flip Empty to disabled on the grants."""
+        self._scan_at(provider, 1_000, {"empty": 9})
+        self._scan_at(provider, 3_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_one_open_row_before_the_opening_is_not_blocked(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        self._scan_at(provider, 500, {"disabled": 9})
+        self._scan_at(provider, 1_000, {"disabled": 8, "empty": 1})
+        self._scan_at(provider, 1_500, {"empty": 9})  # the first open scan is the one kept
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_unread_row_is_not_vouched_for(self, provider: WaldenGolfProvider) -> None:
+        self._scan_at(provider, 1_000, {"disabled": 8, "unread": 1})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_empty_scan_is_ignored(self, provider: WaldenGolfProvider) -> None:
+        """A sheet that has not rendered yet says nothing either way."""
+        self._scan_at(provider, 500, {})
+        self._scan_at(provider, 1_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) == {"disabled": 9}
+
+    def test_no_scan_is_not_blocked(self, provider: WaldenGolfProvider) -> None:
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
 
 
 class TestPreWindowSheetCapture:
@@ -2391,6 +2465,61 @@ class TestFindAndBookFastJS:
 
         assert result.success is False
         assert "No time slots" in result.error_message
+
+    def test_a_window_blocked_before_it_opened_is_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Issue #572: no slot, and the club had blocked the window - not a miss."""
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(
+            provider,
+            "_build_unavailability_detail",
+            MagicMock(
+                return_value="Nearby tee times are unavailable: Closed (cannot be reserved)."
+            ),
+        )
+        monkeypatch.setattr(provider, "_flush_pre_window_sheet", MagicMock())
+        monkeypatch.setattr(
+            provider, "_club_blocked_before_window", MagicMock(return_value={"disabled": 9})
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+            window_timestamp_ms=2_000,
+        )
+
+        assert result.success is False
+        assert result.unavailable is True
+        assert "not a lost race" in (result.error_message or "")
+        assert (result.error_message or "").endswith("Closed (cannot be reserved).")
+        provider._club_blocked_before_window.assert_called_once_with(time(8, 38), 32, 2_000)
+
+    def test_an_untimed_attempt_is_never_called_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no window to compare against, disabled rows may be rivals' bookings."""
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_build_unavailability_detail", MagicMock(return_value=None))
+        provider._window_scans[(time(8, 38), 32)] = walden_provider_module._WindowScans(
+            first_blocked_ms=1, blocked_states={"disabled": 9}
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+        )
+
+        assert result.success is False
+        assert result.unavailable is False
 
     def test_fast_js_returns_failure_when_slot_blocked(
         self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch

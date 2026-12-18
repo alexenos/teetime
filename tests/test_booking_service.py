@@ -3629,6 +3629,49 @@ class TestCredentialResolutionFailures:
         called_requests = provider.book_multiple_tee_times.await_args.kwargs["requests"]
         assert [item.booking_id for item in called_requests] == ["healthy"]
 
+    @pytest.mark.asyncio
+    async def test_batch_logs_an_unavailable_result_by_booking(
+        self, booking_service: BookingService, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Issue #572: the race report keys `unavailable` off this line."""
+        from app.providers.base import BatchBookingItemResult, BatchBookingResult
+
+        closed = self._booking("+15554444444", "closed", time(8, 38))
+
+        async def book_multiple(target_date, requests, execute_at=None) -> BatchBookingResult:  # type: ignore[no-untyped-def]
+            return BatchBookingResult(
+                results=[
+                    BatchBookingItemResult(
+                        booking_id=item.booking_id,
+                        result=BookingResult(
+                            success=False, error_message="club blocked", unavailable=True
+                        ),
+                    )
+                    for item in requests
+                ],
+                total_failed=len(requests),
+            )
+
+        provider = MagicMock()
+        provider.book_multiple_tee_times = AsyncMock(side_effect=book_multiple)
+        booking_service.set_reservation_provider(provider)
+
+        with patch("app.services.booking_service.credential_service") as mock_creds:
+            mock_creds.require_credentials = AsyncMock(
+                return_value=WaldenCredentials(member_number="m", password="pw")
+            )
+            with patch("app.services.booking_service.database_service") as mock_db:
+                mock_db.update_booking = AsyncMock()
+                with caplog.at_level(logging.WARNING):
+                    results = await booking_service.execute_bookings_batch([closed])
+
+        assert dict(results)["closed"].unavailable is True
+        assert closed.status == BookingStatus.FAILED
+        assert any(
+            "BOOKING_UNAVAILABLE: booking closed" in record.getMessage()
+            for record in caplog.records
+        )
+
 
 class TestCredentialIsRequired:
     """No shared account: a requester with no login of their own is refused.
