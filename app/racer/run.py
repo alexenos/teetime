@@ -266,8 +266,20 @@ async def book_adhoc(booking_ids: list[str]) -> bool:
         # task timeout (1500s) and INTERRUPTED_MIN_AGE (30 min) that startup
         # reconciliation relies on to never touch a row whose task can still
         # run. Inside this block so a failed write still tells every member.
-        for row in live:
-            await database_service.update_booking(row)
+        # Conditional, so a FAILED the service recorded after the read above
+        # is never written back over; such a row is dropped here.
+        stamped = [row for row in live if await database_service.touch_in_progress(row.id or "")]
+        dropped = [row.id for row in live if row not in stamped]
+        if dropped:
+            logger.error(
+                "RACER: %s skipping ad-hoc booking(s) %s - no longer IN_PROGRESS at re-stamp",
+                label,
+                dropped,
+            )
+        live = stamped
+        live_ids = [row.id for row in live if row.id is not None]
+        if not live_ids:
+            return True
         install_reservation_provider(booking_service)
     except Exception as e:
         # Nothing has been attempted or reported yet, so every member is told.

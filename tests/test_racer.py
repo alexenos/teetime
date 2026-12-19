@@ -225,6 +225,29 @@ class TestClaimNextDueGroup:
             await database_service.claim_next_due_group(DUE_BEFORE)
 
 
+class TestTouchInProgress:
+    @pytest.mark.asyncio
+    async def test_refreshes_an_in_progress_row_and_leaves_a_failed_one_alone(
+        self, database_service: DatabaseService
+    ) -> None:
+        live = await database_service.create_booking(
+            _booking("live1", "1000000001", status=BookingStatus.IN_PROGRESS)
+        )
+        failed = await database_service.create_booking(
+            _booking("fail1", "1000000002", status=BookingStatus.FAILED)
+        )
+
+        assert await database_service.touch_in_progress("live1") is True
+        assert await database_service.touch_in_progress("fail1") is False
+        assert await database_service.touch_in_progress("gone1") is False
+
+        refreshed = await database_service.get_booking("live1")
+        untouched = await database_service.get_booking("fail1")
+        assert refreshed is not None and refreshed.updated_at >= live.updated_at
+        assert untouched is not None and untouched.status == BookingStatus.FAILED
+        assert untouched.updated_at == failed.updated_at
+
+
 class TestDueBookingsOrder:
     @pytest.mark.asyncio
     async def test_due_bookings_come_back_in_a_stated_order(
@@ -270,7 +293,7 @@ class _RaceHarness:
         self.run = AsyncMock(return_value=_result())
         self.sleep = AsyncMock()
         self.notify = AsyncMock()
-        self.update = AsyncMock()
+        self.update = AsyncMock(return_value=True)
         self.clock = MagicMock(return_value=0.0)
         self.now = now
 
@@ -281,7 +304,7 @@ class _RaceHarness:
             patch.object(racer_run, "run_bookings_and_report", new=self.run),
             patch.object(racer_run.asyncio, "sleep", new=self.sleep),
             patch.object(racer_run.booking_service, "notify_unreported_bookings", new=self.notify),
-            patch.object(racer_run.database_service, "update_booking", new=self.update),
+            patch.object(racer_run.database_service, "touch_in_progress", new=self.update),
             patch.object(racer_run.CTDateTime, "now", return_value=self.now),
             patch.object(racer_run, "_clock", new=self.clock),
         ]
@@ -381,7 +404,7 @@ class TestAdhocTask:
         adhoc.assert_awaited_once_with(["adhoc1", "adhoc2"])
         # Re-stamped from inside the task, so job startup does not eat the
         # margin startup reconciliation relies on.
-        assert [c.args[0] for c in h.update.await_args_list] == [first, second]
+        assert [c.args[0] for c in h.update.await_args_list] == ["adhoc1", "adhoc2"]
         h.install.assert_called_once_with(racer_run.booking_service)
         h.claim.assert_not_awaited()
         h.run.assert_not_awaited()
@@ -450,12 +473,33 @@ class TestAdhocTask:
             patch.object(racer_run.booking_service, "get_booking", new=self._rows(first, second)),
             patch.object(racer_run.booking_service, "run_adhoc_bookings", new=adhoc),
         ):
-            h.update.side_effect = [None, RuntimeError("write failed")]
+            h.update.side_effect = [True, RuntimeError("write failed")]
             assert await racer_run.race() is False
 
         h.notify.assert_awaited_once_with([first, second], "write failed")
         h.install.assert_not_called()
         adhoc.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_row_failed_after_the_read_is_not_re_stamped_or_booked(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: Any
+    ) -> None:
+        """The service recorded FAILED between the task's read and its re-stamp."""
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1,adhoc2")
+        first = _booking("adhoc1", "1000000001", status=BookingStatus.IN_PROGRESS)
+        second = _booking("adhoc2", "1000000001", status=BookingStatus.IN_PROGRESS)
+        adhoc = AsyncMock()
+        with (
+            caplog.at_level(logging.ERROR, logger="app.racer.run"),
+            _RaceHarness(claims=[], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "get_booking", new=self._rows(first, second)),
+            patch.object(racer_run.booking_service, "run_adhoc_bookings", new=adhoc),
+        ):
+            h.update.side_effect = [False, True]
+            assert await racer_run.race() is True
+
+        adhoc.assert_awaited_once_with(["adhoc2"])
+        assert "no longer IN_PROGRESS at re-stamp" in caplog.text
 
     @pytest.mark.asyncio
     async def test_an_escape_from_the_bookings_is_not_reported_twice(

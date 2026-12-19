@@ -268,6 +268,32 @@ class DatabaseService:
             await db.refresh(record)
             return self._record_to_booking(record)
 
+    async def touch_in_progress(self, booking_id: str) -> bool:
+        """Refresh ``updated_at`` only while the booking is still IN_PROGRESS.
+
+        The ad-hoc racer task re-stamps its rows when it starts (issue #557).
+        A whole-row write from the task's earlier read would restore
+        IN_PROGRESS over a FAILED the service recorded in between, so this
+        re-checks the status in the database, as cancel_pending_booking does.
+
+        Returns True when the row was refreshed, False when it is gone or no
+        longer IN_PROGRESS.
+        """
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                update(BookingRecord)
+                .where(
+                    BookingRecord.booking_id == booking_id,
+                    BookingRecord.status == BookingStatus.IN_PROGRESS,
+                )
+                .values(updated_at=datetime.now(UTC).replace(tzinfo=None))
+                .returning(BookingRecord.booking_id)
+                .execution_options(synchronize_session=False)
+            )
+            touched = result.scalar_one_or_none()
+            await db.commit()
+            return touched is not None
+
     async def cancel_pending_booking(self, booking_id: str) -> TeeTimeBooking | None:
         """Mark a booking CANCELLED only if it has not started, in one statement.
 
