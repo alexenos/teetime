@@ -279,8 +279,9 @@ async def early_warning(
 ) -> EarlyWarningResponse | JSONResponse:
     """Warn members about upcoming bookings that cannot succeed (issue #572).
 
-    Called daily by Cloud Scheduler, after the observer has recorded the
-    morning's sheet grids. See app/services/early_warning.py for the detectors.
+    Called daily at 18:00 CT by Cloud Scheduler: after the workday, and about
+    twelve hours before the next race, so what it finds can be fixed or told
+    to members in time. See app/services/early_warning.py for the detectors.
     Uses no browser, so it cannot contend with the racer for Chrome.
     """
     result = await run_early_warning(CTDateTime.now().date())

@@ -1012,10 +1012,11 @@ the report. It does not change the score: the classifier is the one definition.
 Without the line, the request is a `miss`, and the report says why you think it
 was a closure. Rows from before #572 stay as written. The ledger is append-only.
 
-The early-warning job (`POST /jobs/early-warning`, 07:10 CT,
+The early-warning job (`POST /jobs/early-warning`, 18:00 CT,
 `app/services/early_warning.py`) logs `EARLY_WARNING: sheet_unavailable sent for
 booking <id> (...)` when a stored grid already showed a booking's window
-blocked. Mention it when a morning's booking was warned in advance.
+blocked. It runs the evening before a race, so search the previous day's
+service logs for it. Mention it when a morning's booking was warned in advance.
 
 ## 8. Report
 

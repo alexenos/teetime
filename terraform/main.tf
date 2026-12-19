@@ -756,13 +756,15 @@ resource "google_cloud_scheduler_job" "purge_expired" {
   depends_on = [google_project_service.apis]
 }
 
-# Warns members about upcoming bookings that cannot succeed (issue #572). After
-# the observer (06:25) has recorded the morning's sheet grids and the race is
-# over; the endpoint uses no browser, so it cannot contend with the racer.
+# Warns members about upcoming bookings that cannot succeed (issue #572). 18:00,
+# after the workday: anything it finds - a closed day, and later a change on the
+# club's site - leaves about twelve hours to fix or tell members before the next
+# morning's 06:28 race. It runs long after the observer (06:25) has recorded the
+# day's sheet grids, and it uses no browser, so it cannot contend with the racer.
 resource "google_cloud_scheduler_job" "early_warning" {
   name             = "${local.service_name}-early-warning"
   description      = "Warn members about bookings that cannot succeed (issue #572)"
-  schedule         = "10 7 * * *"
+  schedule         = "0 18 * * *"
   time_zone        = var.timezone
   attempt_deadline = "120s"
 
