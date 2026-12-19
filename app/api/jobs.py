@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from app.config import settings
 from app.models.schemas import TeeTimeBooking
 from app.services.booking_service import booking_service
+from app.services.early_warning import run_early_warning
 from app.services.retention import purge_expired
 from app.services.sms_service import sms_service
 from app.utils.timezone import CTDateTime
@@ -261,6 +262,37 @@ async def purge_expired_data(
         # A 2xx is an acknowledgement to Cloud Scheduler, which would then skip
         # its retry and leave the failed rule for tomorrow. The rules that did
         # run are in the body either way.
+        return JSONResponse(status_code=500, content=body.model_dump())
+    return body
+
+
+class EarlyWarningResponse(BaseModel):
+    checked: int
+    sent: dict[str, int]
+    already_sent: int
+    errors: list[str]
+
+
+@router.post("/early-warning", response_model=EarlyWarningResponse)
+async def early_warning(
+    _: None = Depends(verify_scheduler_auth),
+) -> EarlyWarningResponse | JSONResponse:
+    """Warn members about upcoming bookings that cannot succeed (issue #572).
+
+    Called daily by Cloud Scheduler, after the observer has recorded the
+    morning's sheet grids. See app/services/early_warning.py for the detectors.
+    Uses no browser, so it cannot contend with the racer for Chrome.
+    """
+    result = await run_early_warning(CTDateTime.now().date())
+    body = EarlyWarningResponse(
+        checked=result.checked,
+        sent=result.sent,
+        already_sent=result.already_sent,
+        errors=result.errors,
+    )
+    if result.errors:
+        # Same reasoning as purge-expired: a 2xx would stop Cloud Scheduler's
+        # retry. Warnings already sent are recorded and are not sent twice.
         return JSONResponse(status_code=500, content=body.model_dump())
     return body
 

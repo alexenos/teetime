@@ -288,8 +288,14 @@
         + w.mornings + " mornings" + (extra || "") + '</div></div>';
     }
     $("prior-win").innerHTML = winEl("Prior 4 weeks", rPrev, p4, p4t, lastMissClause("prior_4wk"));
+    // Requests whose whole window the club blocked before it opened (#572):
+    // no race was run, so they are outside every rate above. Absent from a
+    // scoreboard.json published before the bucket existed.
+    var unavail = at.unavailable || 0;
     $("all-win").innerHTML = winEl("All time", rate, at, at_t,
-      " (" + at.exact + " exact, " + at.fallback + " fallback)" + lastMissClause("all_time"));
+      " (" + at.exact + " exact, " + at.fallback + " fallback"
+        + (unavail ? ", " + unavail + " not raced: club closed" : "") + ")"
+        + lastMissClause("all_time"));
 
     rows.push(["Requests booked, last 4 weeks", l4.booked + " of " + l4t]);
     rows.push(["Trend, last 4 weeks vs prior", trend === null ? "—" : (trend > 0 ? "+" : "") + trend + " pts"]);
@@ -297,6 +303,7 @@
     rows.push(["Requests booked, all time", at.booked + " of " + at_t]);
     rows.push(["Exact, all time", at.exact]);
     rows.push(["Fallback, all time", at.fallback]);
+    rows.push(["Not raced (club closed the window), all time", unavail]);
     rows.push(["Race mornings, all time", at.mornings]);
     var WINDOW_LABEL = { last_4wk: "last 4 weeks", prior_4wk: "prior 4 weeks", all_time: "all time" };
     rows.push(["Last miss", !("last_miss" in o) ? "not available"

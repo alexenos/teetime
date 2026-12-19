@@ -3232,6 +3232,16 @@ class BookingService:
                     booking_opt.status = BookingStatus.FAILED
                     booking_opt.error_message = result.error_message
                     all_results.append((item_result.booking_id, result))
+                    if result.unavailable:
+                        # Issue #572: the line the race report scores as
+                        # `unavailable` rather than `miss`, keyed by booking.
+                        logger.warning(
+                            "BOOKING_UNAVAILABLE: booking %s for %s %s - the club blocked "
+                            "the whole window before it opened; not a lost race",
+                            item_result.booking_id,
+                            booking_opt.request.requested_date.isoformat(),
+                            booking_opt.request.requested_time.strftime("%H:%M"),
+                        )
 
                 await database_service.update_booking(booking_opt)
 

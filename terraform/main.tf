@@ -756,6 +756,35 @@ resource "google_cloud_scheduler_job" "purge_expired" {
   depends_on = [google_project_service.apis]
 }
 
+# Warns members about upcoming bookings that cannot succeed (issue #572). After
+# the observer (06:25) has recorded the morning's sheet grids and the race is
+# over; the endpoint uses no browser, so it cannot contend with the racer.
+resource "google_cloud_scheduler_job" "early_warning" {
+  name             = "${local.service_name}-early-warning"
+  description      = "Warn members about bookings that cannot succeed (issue #572)"
+  schedule         = "10 7 * * *"
+  time_zone        = var.timezone
+  attempt_deadline = "120s"
+
+  # A warning is recorded once delivered and never sent twice, so a retry
+  # after a lost acknowledgement re-sends nothing.
+  retry_config {
+    retry_count = 1
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "${local.cloud_run_url}/jobs/early-warning"
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = local.cloud_run_url
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
 resource "random_password" "db_password" {
   count   = var.enable_cloud_sql ? 1 : 0
   length  = 32

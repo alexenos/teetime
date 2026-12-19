@@ -141,7 +141,9 @@ on record has approached it.
 
 ## The prompt
 
-**Status: clean.** On 2026-11-01 the live trigger's `prompt` field was read with
+**Status: pending paste (#572).** The text below adds the `unavailable` outcome
+and has not been pasted into the trigger yet; until it is, the live Routine
+scores a club-blocked window as `miss`. Before that: **clean.** On 2026-11-01 the live trigger's `prompt` field was read with
 `get_trigger` and compared word for word against the text below: it matches,
 including the 2026-10-03 Gate A change and the 2026-10-31 chat/notification
 change. Both were pasted in together on or before that date. This file is the
@@ -150,6 +152,15 @@ directly — the trigger was created through the API, so `update_trigger` refuse
 with *"Agents can only update routines they created"*. Applying a future change
 is a paste into `https://claude.ai/code/routines/trig_018RqvzqheiZPsSMCWf6XCiH`,
 followed by the same word-for-word check.
+
+### What changed from the deployed text (#572, not yet pasted)
+
+**A fourth outcome, `unavailable`.** A request the racer logged
+`BOOKING_UNAVAILABLE` for (the club had blocked every row in its window before
+the window opened) is scored `unavailable`, with `booked` null, instead of
+`miss`. The scoreboard keeps it out of the booked rate. The `outcome` object
+gains an `unavailable` count. Rows already written keep three keys, and
+`derive_scoreboard.py` reads a missing key as zero.
 
 ### What changed from the deployed text (2026-10-31)
 
@@ -228,8 +239,8 @@ The schema is in operations/ledger/README.md. Read it rather than inventing fiel
 
 {"date":"<run date CT>","routine":"race-report","ok":<true|false>,
  "raced":<true|false>,"report":<path or null>,"pr":<number or null>,
- "requests":[{"member":null,"requested":"HH:MM","booked":"HH:MM or null","outcome":"exact|fallback|miss"}],
- "outcome":{"exact":N,"fallback":N,"miss":N},
+ "requests":[{"member":null,"requested":"HH:MM","booked":"HH:MM or null","outcome":"exact|fallback|miss|unavailable"}],
+ "outcome":{"exact":N,"fallback":N,"miss":N,"unavailable":N},
  "confirmed_slots":<true|false>,
  "note":"<required when ok is false>"}
 
@@ -308,6 +319,6 @@ confirmed_slots comes from the SLOT_AGREEMENT lines, which #216 added and which 
 
 The same lines are what make exact mean something, which nothing could do before. agreed=sheet means the member agreed to a tee time the club's sheet actually offered, so reserving that time is exact in the strict sense. On agreed=unchecked or agreed=none the requested time is only what the member typed and may never have been a slot, so a match carries the weaker meaning. That distinction is carried by confirmed_slots on the row, not by the outcome field - say so in the report's prose, and do not weaken or omit the per-request value to express it.
 
-outcome per request is mechanical, and always exactly one of the three schema values: miss when nothing was reserved, exact when a reservation was made at the requested time, fallback when a reservation was made at any other time. Score it that way on every request, whatever the agreement said. Never invent a fourth value, never leave the field out, and never record a booked request as miss - the totals must roll up, and a request booked at a time nobody can check is still a booking the scoreboard has to count. Miss against not-Miss is how the page presents an unconfirmed morning; it is not a value this row may hold. ok is true if the report is right, which is the normal case; set it false with a note only if you know the report is incomplete or unverified, for instance because the artifacts were missing and you said so in the document. A report that merged but whose CI failed is still ok:true if the analysis is sound - record what happened in note. Then push the notification, and stop.
+outcome per request is mechanical, and always exactly one of the four schema values: unavailable when nothing was reserved and the racer logged `BOOKING_UNAVAILABLE` for that booking (the club had blocked every tee time in its window before the window opened - a closure, not a lost race), miss when nothing was reserved otherwise, exact when a reservation was made at the requested time, fallback when a reservation was made at any other time. Score it that way on every request, whatever the agreement said. Only the `BOOKING_UNAVAILABLE` line makes a request unavailable: a sheet you judge closed by reading it yourself is evidence for the report, not a reason to change the score. Never invent a fifth value, never leave the field out, and never record a booked request as miss - the totals must roll up, and a request booked at a time nobody can check is still a booking the scoreboard has to count. Miss against not-Miss is how the page presents an unconfirmed morning; it is not a value this row may hold. ok is true if the report is right, which is the normal case; set it false with a note only if you know the report is incomplete or unverified, for instance because the artifacts were missing and you said so in the document. A report that merged but whose CI failed is still ok:true if the analysis is sound - record what happened in note. Then push the notification, and stop.
 
 Everything else stays ask-first. If Step 3/4 identified a real fix for the booking code, do not open that PR yourself - describe it in the session and ask the maintainer whether to open it. The standing authorization above covers only the one race-report markdown file; it is not blanket permission to merge anything else to main.

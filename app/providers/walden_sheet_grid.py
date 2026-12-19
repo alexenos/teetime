@@ -135,6 +135,47 @@ def parse_clock(text: str) -> list[time]:
     return times
 
 
+# The row states that mean the club itself has taken a tee time off the sheet:
+# disabled with no booking possible, or swallowed by an event. Issue #572.
+# "reserved" is deliberately absent - a reserved row means somebody raced for
+# it - and so is the catch-all "blocked", whose class this module does not
+# recognise and so cannot vouch for.
+CLUB_BLOCKED_STATES = frozenset({"disabled", "event"})
+
+
+def rows_in_window(slots: Iterable[GridSlot], target: time, window_minutes: int) -> list[GridSlot]:
+    """The rows whose tee time, or whose merged range, falls within target +/- window."""
+    target_minutes = target.hour * 60 + target.minute
+    low, high = target_minutes - window_minutes, target_minutes + window_minutes
+    inside = []
+    for slot in slots:
+        start = slot.start.hour * 60 + slot.start.minute
+        end = slot.end.hour * 60 + slot.end.minute if slot.end else start
+        if start <= high and end >= low:
+            inside.append(slot)
+    return inside
+
+
+def window_blocked(slots: Iterable[GridSlot], target: time, window_minutes: int) -> bool:
+    """Whether the club has blocked every row a booking's window could use (#572).
+
+    True only when the window holds at least one row and every one of them is
+    in ``CLUB_BLOCKED_STATES``. A single empty or reserved row makes it False:
+    an empty row is a tee time to race for, and a reserved one means a race
+    happened.
+
+    Only meaningful for a sheet read *before* its reservation window opens.
+    Once the window is open a row a rival has just reserved also renders
+    ``disabled`` (the 2026-12-11 flip table: target rows went ``Empty`` to
+    ``disabled`` on the grants), so a read taken after 06:30 cannot tell a
+    club block from a full sheet. Every grid the observer stores is taken
+    before its date's window opens: the watched date from the first snapshot,
+    the later dates because they are past the seven-day horizon.
+    """
+    inside = rows_in_window(slots, target, window_minutes)
+    return bool(inside) and all(slot.state in CLUB_BLOCKED_STATES for slot in inside)
+
+
 class _RowParser(HTMLParser):
     """Collects (course, classes, time label) for every slot row, in order.
 

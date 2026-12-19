@@ -22,7 +22,16 @@ morning.
 |---|---|
 | **Exact** | reserved the tee time the member agreed to |
 | **Fallback** | reserved a tee time other than that one |
-| **Miss** | no reservation |
+| **Miss** | no reservation, in a race that was run |
+| **Unavailable** | no reservation, because the club had blocked every tee time in the window before it opened (#572, from 2026-12-19) |
+
+**Unavailable is outside the booked rate.** The rate is booked ÷ (booked + miss).
+An unavailable request had nothing to race for: on 2026-12-25 Walden was closed for
+Christmas. Counting it as a miss would show the bot losing a race that never ran.
+The page shows the all-time count beside the exact/fallback breakdown. The
+definition is the racer's own pre-window verdict, `BOOKING_UNAVAILABLE`
+(`operations/ledger/README.md`), not a judgment made in the report. Rows written
+before the bucket existed are not reclassified.
 
 Two figures, both totals rather than averages:
 
@@ -62,7 +71,7 @@ and the page must say so rather than showing an Exact count that means something
 weaker than it reads.
 
 **Miss against not-Miss is a presentation bucket, not a ledger value.** The row's
-`outcome` is always one of `exact`, `fallback` or `miss`, scored mechanically from
+`outcome` is always one of `exact`, `fallback`, `miss` or `unavailable`, scored mechanically from
 booked against requested, so the totals always roll up and a booked request is
 always counted as booked. Collapsing Exact and Fallback into not-Miss is something
 the page does when `confirmed_slots` is false. A ledger that omitted the

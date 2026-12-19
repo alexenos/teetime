@@ -985,6 +985,38 @@ booked. Put the failure in the report and in the push notification instead.
 Chat IDs and Telegram user IDs are identifiers (§8a). Use them in your queries,
 but never write them in the report, the PR or the commit.
 
+## 7i. Added 2026-12-18 (#572): a window the club closed is `unavailable`, not `miss`
+
+On 2026-12-18 the request for 2026-12-25 failed because Walden had closed for
+Christmas. Every row on both courses was `ui-state-disabled` from before the
+window until after it. The racer's failure looked like any other
+"No time slots" failure. From #572 the racer tells the two apart itself:
+
+- `BOOKING_DEBUG: Slot scan ...` ends with `window rows <state>=<n>, ...`: the
+  states of the Northgate rows inside the window, using `row_state`'s
+  vocabulary. On a normal morning the 06:28 pre-locate shows `empty`. After the
+  window opens, `disabled` also means a rival just reserved the slot (the
+  2026-12-11 flip table, `Empty` → `disabled` on the grants). So only scans
+  taken before the window can show a closure.
+- `SHEET_UNAVAILABLE: every Northgate row within N min of HH:MM AM was
+  club-blocked before the window opened (disabled=9)`: the provider's verdict.
+  It fires only when a scan before the window saw every row in the window
+  `disabled` or `event`, and no scan before the window saw any other state.
+- `BOOKING_UNAVAILABLE: booking <id> for <date> <HH:MM> ...`: the same verdict
+  keyed by booking, logged by the service. **Score that request `unavailable`**
+  in the ledger, with `booked` null (`operations/ledger/README.md`).
+
+Score `unavailable` only from the `BOOKING_UNAVAILABLE` line. A sheet you read
+as closed yourself, such as a banner in the pre-window artifact, is evidence for
+the report. It does not change the score: the classifier is the one definition.
+Without the line, the request is a `miss`, and the report says why you think it
+was a closure. Rows from before #572 stay as written. The ledger is append-only.
+
+The early-warning job (`POST /jobs/early-warning`, 07:10 CT,
+`app/services/early_warning.py`) logs `EARLY_WARNING: sheet_unavailable sent for
+booking <id> (...)` when a stored grid already showed a booking's window
+blocked. Mention it when a morning's booking was warned in advance.
+
 ## 8. Report
 
 State separately: what the run did, what is established from artifacts, what is
