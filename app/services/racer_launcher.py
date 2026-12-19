@@ -102,8 +102,18 @@ async def start_adhoc_execution(booking_ids: list[str]) -> str:
                 json=run_request_body(booking_ids),
                 headers={"Authorization": f"Bearer {token}"},
             )
-    except httpx.HTTPError as e:
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
+        # The request never left: nothing can have started.
         raise RacerLaunchError(f"Cloud Run Admin API unreachable: {type(e).__name__}") from e
+    except httpx.HTTPError as e:
+        # The request may have reached Cloud Run and started an execution
+        # whose reply was lost. The caller still records the booking failed;
+        # the racer task books only rows still IN_PROGRESS, which is what keeps
+        # that execution from reserving after the member was told otherwise.
+        raise RacerLaunchError(
+            f"No reply from the Cloud Run Admin API ({type(e).__name__}); "
+            "the execution may have started"
+        ) from e
 
     if response.status_code != 200:
         raise RacerLaunchError(

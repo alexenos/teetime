@@ -5849,3 +5849,42 @@ class TestAdhocBookingsStartARacerTask:
         # The technical reason is logged for the admin, not sent to the member.
         assert "HTTP 403" not in sent_reason
         assert "ADHOC_RACER: could not start a racer execution" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_a_failed_start_still_tells_the_member_when_the_row_cannot_be_written(
+        self, booking_service: BookingService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pytz
+
+        from app.services.booking_service import ADHOC_START_FAILED
+        from app.services.racer_launcher import RacerLaunchError
+
+        async def refuse(_booking_ids: list[str]) -> str:
+            raise RacerLaunchError("refused")
+
+        monkeypatch.setattr("app.services.booking_service.start_adhoc_execution", refuse)
+
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch("app.services.booking_service.sms_service") as mock_sms,
+        ):
+            TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+            mock_sms.send_booking_failure = AsyncMock(return_value="sid")
+            with patch.object(CTDateTime, "now") as mock_ct_now:
+                mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+                writes = mock_db.update_booking.side_effect
+
+                async def fail_the_failure_write(booking: TeeTimeBooking) -> TeeTimeBooking:
+                    if booking.status == BookingStatus.FAILED:
+                        raise RuntimeError("database down")
+                    result: TeeTimeBooking = await writes(booking)
+                    return result
+
+                mock_db.update_booking.side_effect = fail_the_failure_write
+                booking = await booking_service.create_booking(
+                    "+15551234567", self._open_window_request()
+                )
+
+        assert booking.status == BookingStatus.FAILED
+        mock_sms.send_booking_failure.assert_awaited_once()
+        assert mock_sms.send_booking_failure.await_args.args[1] == ADHOC_START_FAILED

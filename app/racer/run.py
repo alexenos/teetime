@@ -41,7 +41,7 @@ from app.api.jobs import (
 )
 from app.config import settings
 from app.log_safety import silence_wire_loggers
-from app.models.schemas import TeeTimeBooking
+from app.models.schemas import BookingStatus, TeeTimeBooking
 from app.providers.setup import install_reservation_provider
 from app.services.booking_service import booking_service
 from app.services.database_service import database_service
@@ -76,10 +76,6 @@ NOT_RACED_MESSAGE = (
     "The booking was not attempted: more bookings were due this morning than "
     "could be raced at once."
 )
-
-# What a member is told when their ad-hoc booking was still running when the
-# task's budget ran out.
-ADHOC_TIMEOUT_MESSAGE = "The booking attempt ran out of time before it finished."
 
 # The task's clock for its budget. A module attribute so tests can move it
 # without patching time.monotonic underneath the event loop.
@@ -214,36 +210,54 @@ async def _load(booking_ids: list[str]) -> list[TeeTimeBooking]:
 async def book_adhoc(booking_ids: list[str]) -> bool:
     """Book bookings whose window is already open, started by the service.
 
-    The rows are already IN_PROGRESS and acknowledged to their members, so
-    every path out of here ends in a message per booking: run_adhoc_bookings
-    reports each outcome itself, and an exception around it reports them as
-    unaccounted. Returns False only when the task itself broke.
+    Only rows still IN_PROGRESS are booked. The service records a booking
+    FAILED and tells its member nothing was reserved when it could not confirm
+    the start - including when Cloud Run may have accepted the request but the
+    reply was lost - so a row in any other state is not this task's to book.
+    Job startup takes far longer than the service's request timeout, so that
+    record is normally written before this reads it; the check narrows the
+    window, it does not close it.
+
+    run_adhoc_bookings reports each outcome itself. Like the in-service path
+    it replaces, it has no budget of its own: Cloud Run's task timeout (1500s,
+    terraform/racer.tf) is the bound, and a row left IN_PROGRESS by a killed
+    container is resolved by the service's startup reconciliation. Returns
+    False only when the task itself broke.
     """
     label = _task_label()
-    logger.info("RACER: %s started for ad-hoc booking(s) %s", label, booking_ids)
+    rows = await _load(booking_ids)
+    live = [row for row in rows if row.status == BookingStatus.IN_PROGRESS]
+    live_ids = [row.id for row in live if row.id is not None]
+    skipped = [booking_id for booking_id in booking_ids if booking_id not in live_ids]
+    if skipped:
+        logger.error(
+            "RACER: %s skipping ad-hoc booking(s) %s - gone or no longer IN_PROGRESS "
+            "(the service may have recorded a failed start)",
+            label,
+            skipped,
+        )
+    if not live_ids:
+        return True
+
+    logger.info("RACER: %s started for ad-hoc booking(s) %s", label, live_ids)
     try:
         install_reservation_provider(booking_service)
-        # Bounded by the same budget as a morning task, so a hung attempt is
-        # still reported before Cloud Run's task timeout kills the container.
-        await asyncio.wait_for(booking_service.run_adhoc_bookings(booking_ids), TASK_BUDGET_S)
-    except TimeoutError:
-        logger.error(
-            "RACER: %s ran out of its %ds budget on ad-hoc booking(s) %s",
-            label,
-            TASK_BUDGET_S,
-            booking_ids,
-        )
-        # The attempt may still have reserved a tee time: the member is told
-        # the outcome is unknown, not that it failed (issue #155).
-        await booking_service.notify_unreported_bookings(
-            await _load(booking_ids), ADHOC_TIMEOUT_MESSAGE, outcome_known=False
-        )
-        return False
     except Exception as e:
-        logger.exception("RACER: %s failed around ad-hoc booking(s) %s", label, booking_ids)
-        await booking_service.notify_unreported_bookings(await _load(booking_ids), str(e))
+        # Nothing has been attempted or reported yet, so every member is told.
+        logger.exception("RACER: %s could not set up ad-hoc booking(s) %s", label, live_ids)
+        await booking_service.notify_unreported_bookings(live, str(e))
         return False
-    logger.info("RACER: %s finished ad-hoc booking(s) %s", label, booking_ids)
+
+    try:
+        await booking_service.run_adhoc_bookings(live_ids)
+    except Exception:
+        # run_adhoc_bookings reports every outcome it reaches, including a
+        # failed attempt. An exception escaping it may come after some results
+        # were delivered, so re-reporting the whole batch here could send a
+        # member their result twice. Logged, as the in-service path did.
+        logger.exception("RACER: %s failed around ad-hoc booking(s) %s", label, live_ids)
+        return False
+    logger.info("RACER: %s finished ad-hoc booking(s) %s", label, live_ids)
     return True
 
 

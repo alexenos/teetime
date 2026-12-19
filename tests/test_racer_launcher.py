@@ -82,6 +82,20 @@ async def test_an_unreachable_api_raises(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_lost_reply_says_the_execution_may_have_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read timeout comes after the request was sent, unlike a connect error."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    _serve(monkeypatch, httpx.MockTransport(handler))
+    with pytest.raises(RacerLaunchError, match="ReadTimeout.*may have started"):
+        await start_adhoc_execution(["a1"])
+
+
+@pytest.mark.asyncio
 async def test_missing_credentials_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_credentials() -> str:
         raise google.auth.exceptions.DefaultCredentialsError("none")

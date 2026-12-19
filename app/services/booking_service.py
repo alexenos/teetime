@@ -2517,9 +2517,23 @@ class BookingService:
             await start_adhoc_execution(booking_ids)
         except Exception:
             logger.exception("ADHOC_RACER: could not start a racer execution for %s", booking_ids)
+            failed = BookingResult(
+                success=False, error_message=ADHOC_START_FAILED, verified_not_reserved=True
+            )
             for booking in bookings:
-                await self._try_notify_unreported_booking(booking, ADHOC_START_FAILED)
+                # Recorded first, and not through the notification: its
+                # read-failure fallback reports without writing, and a delivered
+                # message is no evidence the row changed. The racer task skips
+                # a row that is no longer IN_PROGRESS.
                 booking.status = BookingStatus.FAILED
+                booking.error_message = ADHOC_START_FAILED
+                try:
+                    await database_service.update_booking(booking)
+                except Exception:
+                    logger.exception(
+                        "ADHOC_RACER: could not record booking %s as failed", booking.id
+                    )
+                await self._try_notify_booking_result(booking, failed)
 
     async def run_adhoc_bookings(self, booking_ids: list[str]) -> None:
         """Book a set of tee times in one session and report each outcome.
