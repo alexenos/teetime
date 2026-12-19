@@ -15,6 +15,13 @@ exits straight away. Nothing is shared at race time: container, browser,
 session and credential are all this task's own, so one crashed browser costs
 one requester's booking rather than everyone's.
 
+A task can also be started for bookings whose window is already open - an
+ad-hoc booking a member confirmed during the day (issue #557). The service
+starts that execution with one task and names the bookings in
+``RACER_ADHOC_BOOKING_IDS`` (``app/services/racer_launcher.py``). Such a task
+books exactly those, through the same ``BookingService.run_adhoc_bookings`` the
+service used to run in-process, and never claims a morning group.
+
 The booking work itself is not reimplemented here. It is the same
 ``run_bookings_and_report`` the ``/jobs/execute-due-bookings`` endpoint runs,
 with the same messages, timeout and unreported-booking handling.
@@ -34,11 +41,12 @@ from app.api.jobs import (
 )
 from app.config import settings
 from app.log_safety import silence_wire_loggers
-from app.models.schemas import TeeTimeBooking
+from app.models.schemas import BookingStatus, TeeTimeBooking
 from app.providers.setup import install_reservation_provider
 from app.services.booking_service import booking_service
 from app.services.database_service import database_service
 from app.services.pseudonyms import refresh_log_filter
+from app.services.racer_launcher import ADHOC_BOOKING_IDS_ENV
 from app.utils.timezone import CTDateTime
 
 logger = logging.getLogger(__name__)
@@ -184,15 +192,90 @@ async def _race_leftovers(
     return ok
 
 
+def _adhoc_booking_ids() -> list[str]:
+    """The bookings this task was started for, or [] for a morning task."""
+    raw = os.getenv(ADHOC_BOOKING_IDS_ENV, "")
+    return [booking_id.strip() for booking_id in raw.split(",") if booking_id.strip()]
+
+
+async def _load(booking_ids: list[str]) -> list[TeeTimeBooking]:
+    """The rows for these ids that still exist."""
+    return [
+        booking
+        for booking in [await booking_service.get_booking(b) for b in booking_ids]
+        if booking is not None
+    ]
+
+
+async def book_adhoc(booking_ids: list[str]) -> bool:
+    """Book bookings whose window is already open, started by the service.
+
+    Only rows still IN_PROGRESS are booked. The service records a booking
+    FAILED and tells its member nothing was reserved when it could not confirm
+    the start - including when Cloud Run may have accepted the request but the
+    reply was lost - so a row in any other state is not this task's to book.
+    Job startup takes far longer than the service's request timeout, so that
+    record is normally written before this reads it; the check narrows the
+    window, it does not close it.
+
+    run_adhoc_bookings reports each outcome itself. Like the in-service path
+    it replaces, it has no budget of its own: Cloud Run's task timeout (1500s,
+    terraform/racer.tf) is the bound, and a row left IN_PROGRESS by a killed
+    container is resolved by the service's startup reconciliation. Returns
+    False only when the task itself broke.
+    """
+    label = _task_label()
+    rows = await _load(booking_ids)
+    live = [row for row in rows if row.status == BookingStatus.IN_PROGRESS]
+    live_ids = [row.id for row in live if row.id is not None]
+    skipped = [booking_id for booking_id in booking_ids if booking_id not in live_ids]
+    if skipped:
+        logger.error(
+            "RACER: %s skipping ad-hoc booking(s) %s - gone or no longer IN_PROGRESS "
+            "(the service may have recorded a failed start)",
+            label,
+            skipped,
+        )
+    if not live_ids:
+        return True
+
+    logger.info("RACER: %s started for ad-hoc booking(s) %s", label, live_ids)
+    try:
+        install_reservation_provider(booking_service)
+    except Exception as e:
+        # Nothing has been attempted or reported yet, so every member is told.
+        logger.exception("RACER: %s could not set up ad-hoc booking(s) %s", label, live_ids)
+        await booking_service.notify_unreported_bookings(live, str(e))
+        return False
+
+    try:
+        await booking_service.run_adhoc_bookings(live_ids)
+    except Exception:
+        # run_adhoc_bookings reports every outcome it reaches, including a
+        # failed attempt. An exception escaping it may come after some results
+        # were delivered, so re-reporting the whole batch here could send a
+        # member their result twice. Logged, as the in-service path did.
+        logger.exception("RACER: %s failed around ad-hoc booking(s) %s", label, live_ids)
+        return False
+    logger.info("RACER: %s finished ad-hoc booking(s) %s", label, live_ids)
+    return True
+
+
 async def race() -> bool:
     """One task's morning. Returns False only when the task itself broke.
 
     A booking the club refused is not a failed task: its member has been told,
     and a red task for every lost slot would bury the runs that really broke.
+
+    A task started for ad-hoc bookings books those instead (``book_adhoc``)
+    and claims nothing.
     """
     started = _clock()
     # Before anything logs a requester: their Telegram IDs become labels (#256).
     await refresh_log_filter()
+    adhoc_ids = _adhoc_booking_ids()
+    if adhoc_ids:
+        return await book_adhoc(adhoc_ids)
     now_ct = CTDateTime.now()
     window_ct = _window_instant(now_ct)
     label = _task_label()
