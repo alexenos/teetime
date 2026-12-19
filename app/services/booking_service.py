@@ -60,6 +60,10 @@ ADHOC_START_FAILED = (
     "Please try again in a few minutes."
 )
 
+# Sent instead when that failure could not be recorded: the row is still
+# IN_PROGRESS, so a racer task that did start could still book it.
+ADHOC_START_UNKNOWN = "I couldn't confirm that the booking attempt started."
+
 # The longest failure reason worth sending a member, and the markers that a
 # driver exception rather than the club is talking.
 MEMBER_ERROR_MAX_LEN = 200
@@ -2530,9 +2534,18 @@ class BookingService:
                 try:
                     await database_service.update_booking(booking)
                 except Exception:
+                    # The row is still IN_PROGRESS, so a racer task that did
+                    # start (a lost reply) would book it: "nothing was
+                    # reserved" would then be untrue. Say it is unknown.
                     logger.exception(
                         "ADHOC_RACER: could not record booking %s as failed", booking.id
                     )
+                    await self._notify_with_retry(
+                        partial(self._send_outcome_unknown, booking, ADHOC_START_UNKNOWN),
+                        booking.id,
+                        "an unconfirmed start",
+                    )
+                    continue
                 await self._try_notify_booking_result(booking, failed)
 
     async def run_adhoc_bookings(self, booking_ids: list[str]) -> None:

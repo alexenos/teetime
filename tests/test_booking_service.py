@@ -5851,12 +5851,12 @@ class TestAdhocBookingsStartARacerTask:
         assert "ADHOC_RACER: could not start a racer execution" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_a_failed_start_still_tells_the_member_when_the_row_cannot_be_written(
+    async def test_an_unrecorded_failed_start_tells_the_member_the_outcome_is_unknown(
         self, booking_service: BookingService, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import pytz
 
-        from app.services.booking_service import ADHOC_START_FAILED
+        from app.services.booking_service import ADHOC_START_FAILED, ADHOC_START_UNKNOWN
         from app.services.racer_launcher import RacerLaunchError
 
         async def refuse(_booking_ids: list[str]) -> str:
@@ -5870,6 +5870,7 @@ class TestAdhocBookingsStartARacerTask:
         ):
             TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
             mock_sms.send_booking_failure = AsyncMock(return_value="sid")
+            mock_sms.send_sms = AsyncMock(return_value="sid")
             with patch.object(CTDateTime, "now") as mock_ct_now:
                 mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
                 writes = mock_db.update_booking.side_effect
@@ -5886,5 +5887,12 @@ class TestAdhocBookingsStartARacerTask:
                 )
 
         assert booking.status == BookingStatus.FAILED
-        mock_sms.send_booking_failure.assert_awaited_once()
-        assert mock_sms.send_booking_failure.await_args.args[1] == ADHOC_START_FAILED
+        # The row is still IN_PROGRESS, so a racer task that did start could
+        # book it: the member is told the outcome is unknown, not "nothing was
+        # reserved".
+        mock_sms.send_booking_failure.assert_not_awaited()
+        mock_sms.send_sms.assert_awaited_once()
+        sent = mock_sms.send_sms.await_args.args[1]
+        assert ADHOC_START_UNKNOWN in sent
+        assert "check the club's website" in sent
+        assert ADHOC_START_FAILED not in sent

@@ -270,6 +270,7 @@ class _RaceHarness:
         self.run = AsyncMock(return_value=_result())
         self.sleep = AsyncMock()
         self.notify = AsyncMock()
+        self.update = AsyncMock()
         self.clock = MagicMock(return_value=0.0)
         self.now = now
 
@@ -280,6 +281,7 @@ class _RaceHarness:
             patch.object(racer_run, "run_bookings_and_report", new=self.run),
             patch.object(racer_run.asyncio, "sleep", new=self.sleep),
             patch.object(racer_run.booking_service, "notify_unreported_bookings", new=self.notify),
+            patch.object(racer_run.database_service, "update_booking", new=self.update),
             patch.object(racer_run.CTDateTime, "now", return_value=self.now),
             patch.object(racer_run, "_clock", new=self.clock),
         ]
@@ -377,6 +379,9 @@ class TestAdhocTask:
             assert await racer_run.race() is True
 
         adhoc.assert_awaited_once_with(["adhoc1", "adhoc2"])
+        # Re-stamped from inside the task, so job startup does not eat the
+        # margin startup reconciliation relies on.
+        assert [c.args[0] for c in h.update.await_args_list] == [first, second]
         h.install.assert_called_once_with(racer_run.booking_service)
         h.claim.assert_not_awaited()
         h.run.assert_not_awaited()
@@ -451,6 +456,38 @@ class TestAdhocTask:
             assert await racer_run.race() is False
 
         h.notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_failed_first_read_is_retried(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The chat ids are in the rows, so giving up on the read tells nobody."""
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1")
+        row = _booking("adhoc1", "1000000001", status=BookingStatus.IN_PROGRESS)
+        get = AsyncMock(side_effect=[RuntimeError("db down"), row])
+        adhoc = AsyncMock()
+        with (
+            _RaceHarness(claims=[], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "get_booking", new=get),
+            patch.object(racer_run.booking_service, "run_adhoc_bookings", new=adhoc),
+        ):
+            assert await racer_run.race() is True
+
+        h.sleep.assert_awaited_once_with(racer_run.LOAD_RETRY_DELAY_S)
+        adhoc.assert_awaited_once_with(["adhoc1"])
+
+    @pytest.mark.asyncio
+    async def test_a_read_that_keeps_failing_raises_after_the_last_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1")
+        get = AsyncMock(side_effect=RuntimeError("db down"))
+        with (
+            _RaceHarness(claims=[], now=_at(14, 0)),
+            patch.object(racer_run.booking_service, "get_booking", new=get),
+            pytest.raises(RuntimeError, match="db down"),
+        ):
+            await racer_run.race()
+
+        assert get.await_count == racer_run.LOAD_ATTEMPTS
 
     def test_reads_no_ids_when_the_variable_is_unset_or_blank(
         self, monkeypatch: pytest.MonkeyPatch

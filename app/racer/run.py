@@ -198,13 +198,32 @@ def _adhoc_booking_ids() -> list[str]:
     return [booking_id.strip() for booking_id in raw.split(",") if booking_id.strip()]
 
 
+# A failed read at task start leaves nobody to tell: the members' chat ids are in
+# the rows. So the read is retried before the task gives up.
+LOAD_ATTEMPTS = 3
+LOAD_RETRY_DELAY_S = 5.0
+
+
 async def _load(booking_ids: list[str]) -> list[TeeTimeBooking]:
-    """The rows for these ids that still exist."""
-    return [
-        booking
-        for booking in [await booking_service.get_booking(b) for b in booking_ids]
-        if booking is not None
-    ]
+    """The rows for these ids that still exist, retrying a failed read."""
+    for attempt in range(1, LOAD_ATTEMPTS + 1):
+        try:
+            return [
+                booking
+                for booking in [await booking_service.get_booking(b) for b in booking_ids]
+                if booking is not None
+            ]
+        except Exception:
+            if attempt == LOAD_ATTEMPTS:
+                raise
+            logger.exception(
+                "RACER: could not read ad-hoc booking(s) %s (attempt %d/%d); retrying",
+                booking_ids,
+                attempt,
+                LOAD_ATTEMPTS,
+            )
+            await asyncio.sleep(LOAD_RETRY_DELAY_S * attempt)
+    return []  # unreachable: the last attempt returns or raises
 
 
 async def book_adhoc(booking_ids: list[str]) -> bool:
@@ -238,6 +257,14 @@ async def book_adhoc(booking_ids: list[str]) -> bool:
         )
     if not live_ids:
         return True
+
+    # Re-stamp each row from inside the task, as claim_next_due_group does for
+    # a morning claim. The service stamped it before asking Cloud Run, so job
+    # startup would otherwise come out of the margin between the task timeout
+    # (1500s) and INTERRUPTED_MIN_AGE (30 min) that startup reconciliation
+    # relies on to never touch a row whose task can still run.
+    for row in live:
+        await database_service.update_booking(row)
 
     logger.info("RACER: %s started for ad-hoc booking(s) %s", label, live_ids)
     try:
