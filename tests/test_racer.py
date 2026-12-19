@@ -353,6 +353,75 @@ class TestRace:
         h.notify.assert_awaited_once_with(claimed, "no provider")
 
 
+class TestAdhocTask:
+    """A task started for ad-hoc bookings books those and claims nothing (#557)."""
+
+    @pytest.mark.asyncio
+    async def test_books_exactly_the_named_bookings_and_claims_no_morning_group(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1, adhoc2")
+        adhoc = AsyncMock()
+        with (
+            _RaceHarness(claims=[[_bob()]], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "run_adhoc_bookings", new=adhoc),
+        ):
+            assert await racer_run.race() is True
+
+        adhoc.assert_awaited_once_with(["adhoc1", "adhoc2"])
+        h.install.assert_called_once_with(racer_run.booking_service)
+        h.claim.assert_not_awaited()
+        h.run.assert_not_awaited()
+        h.sleep.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_failure_around_the_bookings_still_tells_the_members(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1,gone")
+        row = _bob()
+        get = AsyncMock(side_effect=lambda booking_id: row if booking_id == "adhoc1" else None)
+        with (
+            _RaceHarness(claims=[], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "get_booking", new=get),
+        ):
+            h.install.side_effect = RuntimeError("no provider")
+            assert await racer_run.race() is False
+
+        h.notify.assert_awaited_once_with([row], "no provider")
+
+    @pytest.mark.asyncio
+    async def test_running_out_of_budget_reports_the_outcome_as_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A hung attempt may still have reserved, so the member is told to check."""
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1")
+        monkeypatch.setattr(racer_run, "TASK_BUDGET_S", 0.01)
+        row = _bob()
+
+        async def hangs(_booking_ids: list[str]) -> None:
+            await asyncio.Event().wait()
+
+        with (
+            _RaceHarness(claims=[], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "run_adhoc_bookings", new=hangs),
+            patch.object(racer_run.booking_service, "get_booking", new=AsyncMock(return_value=row)),
+        ):
+            assert await racer_run.race() is False
+
+        h.notify.assert_awaited_once_with(
+            [row], racer_run.ADHOC_TIMEOUT_MESSAGE, outcome_known=False
+        )
+
+    def test_reads_no_ids_when_the_variable_is_unset_or_blank(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("RACER_ADHOC_BOOKING_IDS", raising=False)
+        assert racer_run._adhoc_booking_ids() == []
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", " , ")
+        assert racer_run._adhoc_booking_ids() == []
+
+
 class TestTaskBudget:
     """However large a group is, its race must end in time to be reported."""
 

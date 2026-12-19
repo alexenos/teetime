@@ -166,6 +166,14 @@ class Settings(BaseSettings):
     # so that count can grow without the admin doing anything.
     racer_max_requesters: int = 4
 
+    # The racer Cloud Run job's full resource name,
+    # projects/<p>/locations/<l>/jobs/<name>, set by terraform on the service.
+    # An ad-hoc booking (one whose window is already open) is booked by starting
+    # one execution of this job rather than inside the service (issue #557,
+    # app/services/racer_launcher.py). Empty means no ad-hoc booking can start:
+    # the member is told at once and the booking is recorded failed.
+    racer_job: str = ""
+
     # Full resource name of the Cloud KMS key member logins are written with
     # (issue #242): projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>. Set
     # by terraform when credential_kms_enabled. When set, new logins are

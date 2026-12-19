@@ -31,8 +31,9 @@ removed (see `operations/features.md`).
   scale to zero - see `operations/telegram-setup.md`.
 - **LLM**: Google Gemini API with function calling
 - **Scheduling**: Cloud Run Jobs + Cloud Scheduler. The racer job (`teetime-racer`)
-  runs the 06:28 CT booking race; the observer job (`teetime-observer`) snapshots the
-  tee sheet before it
+  runs the 06:28 CT booking race, and one task of it is started for each ad-hoc booking
+  made during the day; the observer job (`teetime-observer`) snapshots the tee sheet
+  before the race
 - **Database**: Cloud SQL (Postgres) / SQLite for local dev
 
 ## Local Development

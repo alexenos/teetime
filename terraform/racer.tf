@@ -140,6 +140,18 @@ resource "google_cloud_run_v2_job_iam_member" "racer_scheduler_invoker" {
   member   = "serviceAccount:${google_service_account.scheduler.email}"
 }
 
+# Lets the booking service start a racer execution for an ad-hoc booking whose
+# window is already open (issue #557, app/services/racer_launcher.py). The
+# override is what names the bookings (RACER_ADHOC_BOOKING_IDS) and sets
+# taskCount to 1, so plain roles/run.invoker is not enough. Granted on this job
+# only, to the service's account, which the racer tasks also run as.
+resource "google_cloud_run_v2_job_iam_member" "racer_adhoc_launcher" {
+  name     = google_cloud_run_v2_job.racer.name
+  location = google_cloud_run_v2_job.racer.location
+  role     = "roles/run.jobsExecutorWithOverrides"
+  member   = "serviceAccount:${google_service_account.cloud_run.email}"
+}
+
 resource "google_cloud_scheduler_job" "race_window" {
   count = var.racer_fanout_enabled ? 1 : 0
 

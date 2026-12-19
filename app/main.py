@@ -51,12 +51,6 @@ logger = logging.getLogger(__name__)
 # on delivering its notifications and resolving the stuck rows regardless.
 GATEWAY_READY_TIMEOUT_SECONDS = 60
 
-# How long shutdown waits for in-flight booking attempts to report their result.
-# Cloud Run allows roughly 10s between SIGTERM and SIGKILL, so this only needs
-# to cover an attempt that is seconds from finishing; a hung Selenium run must
-# not hold up gateway and provider cleanup.
-SHUTDOWN_BOOKING_TIMEOUT_SECONDS = 8
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
@@ -129,11 +123,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     reconcile_task.cancel()
     with suppress(asyncio.CancelledError):
         await reconcile_task
-    # Let any booking attempt still in flight report its outcome before the
-    # provider closes underneath it - but bounded, because a hung Selenium run
-    # would otherwise block gateway and provider cleanup until the platform
-    # kills the container.
-    await booking_service.wait_for_background_bookings(timeout=SHUTDOWN_BOOKING_TIMEOUT_SECONDS)
     if discord_gateway is not None:
         await discord_gateway.stop()
     await booking_service.close_reservation_provider()
