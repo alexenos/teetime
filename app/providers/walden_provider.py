@@ -636,13 +636,13 @@ def _closure_cutoff_ms(target_date: date, execute_at: datetime | None) -> int | 
     None on any other run. Unclamped on purpose: when staging runs past 06:30
     this lies in the past, so no scan taken after the opening can beat it -
     unlike ``window_timestamp_ms``, which is clamped to "now" (issue #572).
+    Derived from the opening alone, with no read of the clock, so a pause
+    between two reads cannot move it past the opening. Scans are stamped
+    with the same host clock (``time_module.time``), so the two compare.
     """
     if execute_at is None or not _is_window_opening_race(target_date, execute_at):
         return None
-    to_opening_s = (
-        CTDateTime.to_naive_ct(execute_at) - CTDateTime.to_naive_ct(CTDateTime.now())
-    ).total_seconds()
-    return int(time_module.time() * 1000) + int(to_opening_s * 1000)
+    return int(CTDateTime.normalize_to_ct(execute_at).timestamp() * 1000)
 
 
 @dataclass
@@ -693,6 +693,10 @@ function tallyRow(row) {
         : 'blocked';
     windowStates[rowState] = (windowStates[rowState] || 0) + 1;
 }
+// The latest minute any loaded Northgate row reaches, a merged row by its end.
+// The datascroller lazy-loads, so a tally of the rows rendered so far can
+// stop short of the window's end; windowCovered says whether it reached it.
+var lastLoadedMinutes = -1;
 function toMinutes(hText, mText, ampmText) {
     var hh = parseInt(hText);
     var ap = ampmText.toUpperCase();
@@ -742,15 +746,16 @@ for (var i = 0; i < items.length; i++) {
 
     var slotMinutes = h * 60 + m;
     var diff = Math.abs(slotMinutes - targetMinutes);
+    var endMatch = timeText.match(/-\\s*(\\d{1,2}):(\\d{2})\\s*([AaPp][Mm])/);
+    var endMinutes = endMatch ? toMinutes(endMatch[1], endMatch[2], endMatch[3]) : slotMinutes;
+    if (endMinutes > lastLoadedMinutes) lastLoadedMinutes = endMinutes;
 
     // Check fallback window
     if (diff > fallbackMinutes) {
         // A merged event row ("08:26 AM-10:42 AM") that starts outside the
         // window can still cover it: tally it the way
         // walden_sheet_grid.rows_in_window counts it, by range overlap.
-        var endMatch = timeText.match(/-\\s*(\\d{1,2}):(\\d{2})\\s*([AaPp][Mm])/);
         if (endMatch) {
-            var endMinutes = toMinutes(endMatch[1], endMatch[2], endMatch[3]);
             if (slotMinutes <= targetMinutes + fallbackMinutes
                     && endMinutes >= targetMinutes - fallbackMinutes) {
                 tallyRow(item);
@@ -829,7 +834,8 @@ candidates.sort(function (a, b) {
 });
 
 return {candidates: candidates, rejected: rejected, scanned: items.length,
-        windowStates: windowStates};
+        windowStates: windowStates,
+        windowCovered: lastLoadedMinutes >= targetMinutes + fallbackMinutes};
 """
 
 
@@ -3466,12 +3472,20 @@ class WaldenGolfProvider(ReservationProvider):
         return None
 
     def _note_window_states(
-        self, target_time: time, fallback_window_minutes: int, states: dict[str, Any]
+        self,
+        target_time: time,
+        fallback_window_minutes: int,
+        states: dict[str, Any],
+        *,
+        covered: bool,
     ) -> None:
         """Record what one slot scan saw of the window's rows (issue #572).
 
         A scan with no rows in the window says nothing either way - the sheet
-        may not have rendered yet - and is not recorded.
+        may not have rendered yet - and is not recorded. Nor is a blocked-only
+        scan whose loaded rows stop short of the window's end (``covered``
+        false): an unloaded row past them could be empty, so it is not
+        evidence of a closure. Any open row is evidence either way.
         """
         counts = {name: int(count) for name, count in states.items() if count}
         if not counts:
@@ -3481,6 +3495,8 @@ class WaldenGolfProvider(ReservationProvider):
             (target_time, fallback_window_minutes), _WindowScans()
         )
         if all(name in CLUB_BLOCKED_STATES for name in counts):
+            if not covered:
+                return
             if scans.first_blocked_ms is None:
                 scans.first_blocked_ms = now_ms
             scans.blocked_states = counts
@@ -3601,10 +3617,14 @@ class WaldenGolfProvider(ReservationProvider):
             rejected: dict[str, Any] = found.get("rejected") or {}
             scanned: Any = found.get("scanned", "?")
             window_states: dict[str, Any] = found.get("windowStates") or {}
+            window_covered = found.get("windowCovered") is True
         else:
             candidates = found or []
             rejected, scanned, window_states = {}, "?", {}
-        self._note_window_states(target_time, fallback_window_minutes, window_states)
+            window_covered = False
+        self._note_window_states(
+            target_time, fallback_window_minutes, window_states, covered=window_covered
+        )
 
         # Logged whether or not anything was found, and before the verdict: when
         # a morning comes back with no fallbacks, this line is what separates a

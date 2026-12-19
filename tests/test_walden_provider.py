@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -2028,6 +2028,23 @@ class TestSlotFinderScript:
 
         assert out["windowStates"] == {"unread": 1}
 
+    def test_rows_loaded_through_the_window_end_cover_it(self) -> None:
+        """The datascroller lazy-loads: the verdict needs the window's end loaded."""
+        rows = [("8:30 AM", 0), ("9:10 AM", 0), ("9:18 AM", 0)]
+
+        assert self._scan(rows, time(8, 38))["windowCovered"] is True
+
+    def test_rows_that_stop_short_of_the_window_end_do_not_cover_it(self) -> None:
+        """A disabled prefix with the rest unloaded is not a closed window."""
+        rows = [("8:06 AM", 0), ("8:14 AM", 0), ("8:22 AM", 0)]
+
+        assert self._scan(rows, time(8, 38))["windowCovered"] is False
+
+    def test_a_merged_row_covers_the_window_by_its_end(self) -> None:
+        rows = [("08:26 AM-10:42 AM", 0)]
+
+        assert self._scan(rows, time(9, 0), window=30)["windowCovered"] is True
+
 
 class TestIsWindowOpeningRace:
     """Issue #572: the verdict is only for the race that opens the date."""
@@ -2054,17 +2071,26 @@ class TestIsWindowOpeningRace:
 class TestClosureCutoff:
     """The cutoff is the stated opening, even when staging runs past it."""
 
-    def test_late_staging_puts_the_cutoff_in_the_past(self) -> None:
-        now_ct = datetime(2026, 12, 18, 6, 30, 1)
+    def test_the_cutoff_is_the_stated_opening_whatever_the_clock_says(self) -> None:
+        """No clock read: a pause between two reads cannot move it past 06:30."""
+        opening_ms = int(datetime(2026, 12, 18, 12, 30, tzinfo=UTC).timestamp() * 1000)
         with (
-            patch.object(walden_provider_module.CTDateTime, "now", return_value=now_ct),
-            patch.object(walden_provider_module.time_module, "time", return_value=100.0),
+            patch.object(
+                walden_provider_module.CTDateTime,
+                "now",
+                side_effect=AssertionError("the cutoff must not read the clock"),
+            ),
+            patch.object(
+                walden_provider_module.time_module,
+                "time",
+                side_effect=AssertionError("the cutoff must not read the clock"),
+            ),
         ):
             cutoff = walden_provider_module._closure_cutoff_ms(
                 date(2026, 12, 25), datetime(2026, 12, 18, 6, 30)
             )
-        # One second before "now" (100s), so a scan taken now cannot beat it.
-        assert cutoff == 99_000
+        # 06:30 CST is 12:30 UTC.
+        assert cutoff == opening_ms
 
     def test_not_the_opening_race_has_no_cutoff(self) -> None:
         assert (
@@ -2080,9 +2106,16 @@ class TestClubBlockedBeforeWindow:
 
     TARGET = time(8, 38)
 
-    def _scan_at(self, provider: WaldenGolfProvider, ms: int, states: dict[str, int]) -> None:
+    def _scan_at(
+        self,
+        provider: WaldenGolfProvider,
+        ms: int,
+        states: dict[str, int],
+        *,
+        covered: bool = True,
+    ) -> None:
         with patch("app.providers.walden_provider.time_module.time", return_value=ms / 1000):
-            provider._note_window_states(self.TARGET, 32, states)
+            provider._note_window_states(self.TARGET, 32, states, covered=covered)
 
     def test_all_disabled_before_the_opening_is_blocked(self, provider: WaldenGolfProvider) -> None:
         self._scan_at(provider, 1_000, {"disabled": 9})
@@ -2121,6 +2154,22 @@ class TestClubBlockedBeforeWindow:
         assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) == {"disabled": 9}
 
     def test_no_scan_is_not_blocked(self, provider: WaldenGolfProvider) -> None:
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_a_partly_loaded_window_is_not_evidence_of_a_closure(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """An unloaded row past the disabled ones could be empty."""
+        self._scan_at(provider, 1_000, {"disabled": 3}, covered=False)
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_open_row_counts_even_in_a_partly_loaded_window(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        self._scan_at(provider, 500, {"empty": 1}, covered=False)
+        self._scan_at(provider, 1_000, {"disabled": 9})
+
         assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
 
 
