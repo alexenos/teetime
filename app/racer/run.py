@@ -258,16 +258,16 @@ async def book_adhoc(booking_ids: list[str]) -> bool:
     if not live_ids:
         return True
 
-    # Re-stamp each row from inside the task, as claim_next_due_group does for
-    # a morning claim. The service stamped it before asking Cloud Run, so job
-    # startup would otherwise come out of the margin between the task timeout
-    # (1500s) and INTERRUPTED_MIN_AGE (30 min) that startup reconciliation
-    # relies on to never touch a row whose task can still run.
-    for row in live:
-        await database_service.update_booking(row)
-
     logger.info("RACER: %s started for ad-hoc booking(s) %s", label, live_ids)
     try:
+        # Re-stamp each row from inside the task, as claim_next_due_group does
+        # for a morning claim. The service stamped it before asking Cloud Run,
+        # so job startup would otherwise come out of the margin between the
+        # task timeout (1500s) and INTERRUPTED_MIN_AGE (30 min) that startup
+        # reconciliation relies on to never touch a row whose task can still
+        # run. Inside this block so a failed write still tells every member.
+        for row in live:
+            await database_service.update_booking(row)
         install_reservation_provider(booking_service)
     except Exception as e:
         # Nothing has been attempted or reported yet, so every member is told.

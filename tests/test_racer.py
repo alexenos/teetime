@@ -438,6 +438,26 @@ class TestAdhocTask:
         h.notify.assert_awaited_once_with([row], "no provider")
 
     @pytest.mark.asyncio
+    async def test_a_failed_re_stamp_tells_every_member(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("RACER_ADHOC_BOOKING_IDS", "adhoc1,adhoc2")
+        first = _booking("adhoc1", "1000000001", status=BookingStatus.IN_PROGRESS)
+        second = _booking("adhoc2", "1000000001", status=BookingStatus.IN_PROGRESS)
+        adhoc = AsyncMock()
+        with (
+            _RaceHarness(claims=[], now=_at(14, 0)) as h,
+            patch.object(racer_run.booking_service, "get_booking", new=self._rows(first, second)),
+            patch.object(racer_run.booking_service, "run_adhoc_bookings", new=adhoc),
+        ):
+            h.update.side_effect = [None, RuntimeError("write failed")]
+            assert await racer_run.race() is False
+
+        h.notify.assert_awaited_once_with([first, second], "write failed")
+        h.install.assert_not_called()
+        adhoc.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_an_escape_from_the_bookings_is_not_reported_twice(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
