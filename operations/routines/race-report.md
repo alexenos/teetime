@@ -160,7 +160,13 @@ followed by the same word-for-word check.
 the window opened) is scored `unavailable`, with `booked` null, instead of
 `miss`. The scoreboard keeps it out of the booked rate. The `outcome` object
 gains an `unavailable` count. Rows already written keep three keys, and
-`derive_scoreboard.py` reads a missing key as zero.
+`derive_scoreboard.py` reads a missing key as zero. The notification shapes
+(Step 4a and the push-notification rule) gain a fourth verdict, "not raced
+(club closed)", so the outcome has a permitted wording.
+
+**Paste only after #574 has merged.** A row with an `unavailable` key fails
+the rollup check in the `derive_scoreboard.py` on `main` before #574, which
+would stop the scoreboard's publication until the reader catches up.
 
 ### What changed from the deployed text (2026-10-31)
 
@@ -220,7 +226,7 @@ Whatever happens - a full race report, a morning with no booking, a broken envir
 
 Write it for a phone screen: lead with the verdict in the first few words, three sentences max, no markdown, no preamble. The shapes, by case:
 
-Full race report, merged clean: won, lost, or fell back; the target slot; the one headline timing/rung fact; and whether you identified a fix. Say nothing about the PR - a clean auto-merge is the expected, silent outcome. e.g. Won - 08/27 8:08 AM booked on the first Reserve, +1006ms. No issues found. or Lost - refused out to 2.5s on all 8 rungs. Fix identified, waiting on you.
+Full race report, merged clean: won, lost, fell back, or not raced (club closed); the target slot; the one headline timing/rung fact; and whether you identified a fix. Say nothing about the PR - a clean auto-merge is the expected, silent outcome. e.g. Won - 08/27 8:08 AM booked on the first Reserve, +1006ms. No issues found. or Lost - refused out to 2.5s on all 8 rungs. Fix identified, waiting on you. or Not raced - 12/25 8:38 AM, the club had blocked every tee time in the window before 6:30 (BOOKING_UNAVAILABLE). No issues found.
 Full race report, PR could not merge: the same shape, but replace the fix clause with the PR number and why it's stuck - CI red, merge conflict, anything else. Never leave this silent; an open-but-unmerged report PR is itself worth flagging. e.g. Won - 8:08 AM booked, +1006ms. Report PR #223 is open but Tests failed - needs a look.
 No booking scheduled: No booking was scheduled for <date> - nothing to report.
 Environment failed: name the path that broke, e.g. Race report could not run - setup_remote_env.sh reported NOT READY, no GCS credential.
@@ -299,7 +305,7 @@ A timing table, always - win or lose. One row per step: when it was sent (offset
 A potential fix, short. Even a first-pass guess with little investigation behind it is fine - say plainly that it's a guess. If a real diagnosis needs more digging than is worth doing at this pass, say so and flag that it may be worth a deeper investigation pass (a stronger model than this session runs by default) rather than pushing further on a guess. This goes in the file in full; the chat reply and the notification only say whether a fix was identified, never what it is.
 
 Step 4a - the chat reply and the push notification
-Both carry the same text, capped at three sentences, no markdown, no preamble, verdict first - the maintainer reads this on a phone before they're at a keyboard. Say: won, lost, or fell back, and the target slot; the one headline timing/rung fact worth remembering (e.g. "booked on the first Reserve, +1006ms" or "granted on rung 3 of 8, +2140ms" or "refused out to 2.5s on all 8 rungs"); and, only if Step 4 identified a fix, that one is identified and waiting on the maintainer. Say nothing about the PR here - on a clean auto-merge it is the expected, silent outcome. Step 5 covers the one exception: when the PR can't merge, that fact replaces the fix clause and must be said explicitly.
+Both carry the same text, capped at three sentences, no markdown, no preamble, verdict first - the maintainer reads this on a phone before they're at a keyboard. Say: won, lost, fell back, or not raced (club closed - the request scored unavailable), and the target slot; the one headline timing/rung fact worth remembering (e.g. "booked on the first Reserve, +1006ms" or "granted on rung 3 of 8, +2140ms" or "refused out to 2.5s on all 8 rungs"); and, only if Step 4 identified a fix, that one is identified and waiting on the maintainer. Say nothing about the PR here - on a clean auto-merge it is the expected, silent outcome. Step 5 covers the one exception: when the PR can't merge, that fact replaces the fix clause and must be said explicitly.
 
 Step 5 - write the report, open the PR, merge it, then write the ledger row, push and stop
 Write the full report into operations/race-reports/<YYYY-MM-DD>.md, named for the morning that ran. Match the fuller structure the skill's other reports use (a Targets/Window/Outcome/Code-that-ran header, the full timing table with the rung-by-rung burst breakdown, an Established vs hypothesis section, Recommendations) - the compressed version from Step 4a is what goes in the chat reply and the push notification; the file carries everything the skill's §8 asks for, and is the only place the timing table and burst breakdown appear.

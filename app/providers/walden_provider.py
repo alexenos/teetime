@@ -630,6 +630,21 @@ def _is_window_opening_race(target_date: date, execute_at: datetime | None) -> b
     return execute_ct == opening
 
 
+def _closure_cutoff_ms(target_date: date, execute_at: datetime | None) -> int | None:
+    """The club's stated opening as epoch ms, for the race that opens the date.
+
+    None on any other run. Unclamped on purpose: when staging runs past 06:30
+    this lies in the past, so no scan taken after the opening can beat it -
+    unlike ``window_timestamp_ms``, which is clamped to "now" (issue #572).
+    """
+    if execute_at is None or not _is_window_opening_race(target_date, execute_at):
+        return None
+    to_opening_s = (
+        CTDateTime.to_naive_ct(execute_at) - CTDateTime.to_naive_ct(CTDateTime.now())
+    ).total_seconds()
+    return int(time_module.time() * 1000) + int(to_opening_s * 1000)
+
+
 @dataclass
 class _WindowScans:
     """What the slot scans for one (target time, window) saw of its rows (#572)."""
@@ -1285,9 +1300,9 @@ class WaldenGolfProvider(ReservationProvider):
                             f"will re-scan at click time"
                         )
 
-            # Whether this is the 06:30 race that opens target_date: only then
-            # may a no-slot result be called a club closure (#572).
-            window_opening_race = _is_window_opening_race(target_date, execute_at)
+            # The cutoff a scan must beat to count as pre-window evidence of a
+            # club closure (#572); None unless this is the race opening the date.
+            closure_cutoff_ms = _closure_cutoff_ms(target_date, execute_at)
             # Step 7 - Calculate execute_at timestamp for timed booking
             # Instead of Python waiting then calling JS, we inject JS that self-triggers
             # at the exact timestamp. This eliminates Python→Selenium→JS handoff latency.
@@ -1409,7 +1424,7 @@ class WaldenGolfProvider(ReservationProvider):
                         execute_at_timestamp_ms=use_timed_for_this_booking,
                         window_timestamp_ms=window_timestamp_ms,
                         target_date=target_date,
-                        window_opening_race=window_opening_race,
+                        closure_cutoff_ms=closure_cutoff_ms,
                     )
 
                     results.append(
@@ -2583,7 +2598,7 @@ class WaldenGolfProvider(ReservationProvider):
         execute_at_timestamp_ms: int | None = None,
         window_timestamp_ms: int | None = None,
         target_date: date | None = None,
-        window_opening_race: bool = False,
+        closure_cutoff_ms: int | None = None,
     ) -> BookingResult:
         """
         Find an available time slot and book it.
@@ -2631,10 +2646,11 @@ class WaldenGolfProvider(ReservationProvider):
             target_date: The date being booked. Only needed to resolve a
                             direct-HTTP outcome against the member's reservations
                             page; without it an unreadable response stays unresolved.
-            window_opening_race: True only for the 06:30 race that opens this
-                            date (``_is_window_opening_race``). Gates the
-                            club-blocked verdict (#572): on any other run the
-                            scans before ``execute_at`` are not pre-window.
+            closure_cutoff_ms: The club's stated opening (epoch ms) for the
+                            06:30 race that opens this date, None on any other
+                            run (``_is_window_opening_race``). A no-slot result
+                            is called a club closure (#572) only on scans that
+                            beat it; None never classifies.
 
         Returns:
             BookingResult with booking outcome
@@ -2698,14 +2714,7 @@ class WaldenGolfProvider(ReservationProvider):
                 )
                 if detail:
                     error_message += f". {detail}"
-                # The earlier of the aim and the club's stated 06:30:00, so a
-                # scan only counts as pre-window if it was before both. A later
-                # booking in a batch runs untimed (execute_at is None) but its
-                # pre-locate scan was still taken before the window.
-                opening = [
-                    ms for ms in (execute_at_timestamp_ms, window_timestamp_ms) if ms is not None
-                ]
-                window_open_ms = min(opening) if opening and window_opening_race else None
+                window_open_ms = closure_cutoff_ms
                 blocked_states = (
                     self._club_blocked_before_window(
                         target_time, fallback_window_minutes, window_open_ms

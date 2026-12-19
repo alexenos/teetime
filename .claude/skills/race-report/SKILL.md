@@ -1015,8 +1015,14 @@ was a closure. Rows from before #572 stay as written. The ledger is append-only.
 The early-warning job (`POST /jobs/early-warning`, 18:00 CT,
 `app/services/early_warning.py`) logs `EARLY_WARNING: sheet_unavailable sent for
 booking <id> (...)` when a stored grid already showed a booking's window
-blocked. It runs the evening before a race, so search the previous day's
-service logs for it. Mention it when a morning's booking was warned in advance.
+blocked. A warning is sent once, on the first evening a stored grid shows the
+block, which can be any evening between the observer's read and the race. So
+search from about two weeks back through race morning, by booking id:
+`gcloud logging read 'resource.type="cloud_run_revision" AND
+resource.labels.service_name="teetime" AND textPayload:"EARLY_WARNING" AND
+textPayload:"<booking id>"' --project=gen-lang-client-0822973627 --freshness=15d`.
+The `early_warnings` table is the durable record (`booking_id`, `kind`,
+`sent_at`). Mention a warning when a morning's booking was warned in advance.
 
 ## 8. Report
 

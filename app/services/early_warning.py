@@ -33,12 +33,15 @@ key, so keep it stable.
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
 
-from app.models.schemas import TeeTimeBooking
+from app.config import settings
+from app.models.schemas import BookingStatus, TeeTimeBooking
+from app.providers.mock_sms_provider import MockSMSProvider
 from app.providers.walden_sheet_grid import rows_in_window, window_blocked
 from app.services.database_service import database_service
 from app.services.sms_service import sms_service
+from app.utils.timezone import CTDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -68,12 +71,30 @@ class EarlyWarningResult:
 
 Detector = Callable[[TeeTimeBooking], Awaitable[EarlyWarning | None]]
 
+# A booking still eligible to be warned about: it has not raced and is not
+# cancelled. Re-checked immediately before sending.
+_WARNABLE = (BookingStatus.PENDING, BookingStatus.SCHEDULED)
+
+
+def _window_opens_utc(sheet_date: date) -> datetime:
+    """When the date's reservation window opens, as naive UTC like captured_at."""
+    opens_ct = datetime.combine(
+        sheet_date - timedelta(days=settings.days_in_advance),
+        time(settings.booking_open_hour, settings.booking_open_minute),
+        tzinfo=CTDateTime.CT_TZ,
+    )
+    return opens_ct.astimezone(UTC).replace(tzinfo=None)
+
 
 async def detect_sheet_unavailable(booking: TeeTimeBooking) -> EarlyWarning | None:
     """Warn when the club has blocked every tee time in the booking's window."""
     request = booking.request
     grid = await database_service.get_tee_sheet_grid(request.requested_date)
     if grid is None:
+        return None
+    # Only a grid read before the date's window opened can tell a club block
+    # from rows rivals have reserved: after the opening, both read disabled.
+    if grid.captured_at is None or grid.captured_at >= _window_opens_utc(request.requested_date):
         return None
     if not window_blocked(grid.slots, request.requested_time, request.fallback_window_minutes):
         return None
@@ -125,6 +146,26 @@ async def run_early_warning(today: date) -> EarlyWarningResult:
                     continue
                 if await database_service.has_early_warning(booking.id, warning.kind):
                     result.already_sent += 1
+                    continue
+                # The member may have cancelled since the list was read.
+                current = await database_service.get_booking(booking.id)
+                if current is None or current.status not in _WARNABLE:
+                    continue
+                # A chat channel with no token falls back to the mock provider,
+                # which reports success without sending. Recording that as a
+                # delivered warning would suppress the real one once the token
+                # is back, so it is treated as undelivered.
+                if isinstance(sms_service.provider_for(booking.channel), MockSMSProvider):
+                    result.errors.append(
+                        f"{booking.id}: {warning.kind} not sent: no credentials for its channel"
+                    )
+                    logger.error(
+                        "EARLY_WARNING: %s for booking %s not sent - its %r channel has no "
+                        "credentials; will retry next run",
+                        warning.kind,
+                        booking.id,
+                        booking.channel,
+                    )
                     continue
                 prefix = booking.requester_handle or ""
                 delivered = await sms_service.send_sms(

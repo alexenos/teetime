@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator
 from datetime import date, datetime, time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -17,7 +17,9 @@ from app.services.early_warning import SHEET_UNAVAILABLE, run_early_warning
 
 TODAY = date(2026, 12, 18)
 CLOSED_DAY = date(2026, 12, 25)
-READ_AT = datetime(2026, 12, 18, 12, 31)
+# Naive UTC, like captured_at: the observer's read on the 17th, before the
+# 25th's window opens on the 18th at 06:30 CT (12:30 UTC).
+READ_AT = datetime(2026, 12, 17, 12, 31)
 
 
 @pytest_asyncio.fixture
@@ -35,6 +37,10 @@ async def db(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[async_sessionmake
 def send(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     mock = AsyncMock(return_value="msg-1")
     monkeypatch.setattr(early_warning.sms_service, "send_sms", mock)
+    # A real (non-mock) provider for every channel, as in production.
+    monkeypatch.setattr(
+        early_warning.sms_service, "provider_for", MagicMock(return_value=MagicMock())
+    )
     return mock
 
 
@@ -224,6 +230,65 @@ def test_endpoint_reports_what_it_sent(monkeypatch: pytest.MonkeyPatch) -> None:
         "already_sent": 1,
         "errors": [],
     }
+
+
+@pytest.mark.asyncio
+async def test_a_grid_read_after_the_window_opened_is_not_evidence(
+    db: async_sessionmaker, send: AsyncMock
+) -> None:
+    """After 06:30, rows rivals reserved read disabled too."""
+    await _book(db, "late")
+    slots = [GridSlot(time(8, minute), "disabled") for minute in range(0, 60, 8)]
+    await database_service.save_tee_sheet_grid(
+        CLOSED_DAY, slots, captured_at=datetime(2026, 12, 18, 12, 31), source="observer"
+    )
+
+    result = await run_early_warning(TODAY)
+
+    assert result.sent == {}
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_booking_cancelled_mid_run_is_not_warned(
+    db: async_sessionmaker, send: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _book(db, "gone")
+    await _grid(CLOSED_DAY, "disabled")
+    real_get = database_service.get_booking
+
+    async def cancelled(booking_id: str):  # type: ignore[no-untyped-def]
+        booking = await real_get(booking_id)
+        assert booking is not None
+        booking.status = BookingStatus.CANCELLED
+        return booking
+
+    monkeypatch.setattr(early_warning.database_service, "get_booking", cancelled)
+
+    result = await run_early_warning(TODAY)
+
+    assert result.sent == {}
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_channel_with_no_credentials_is_not_recorded_as_warned(
+    db: async_sessionmaker, send: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mock provider's fake id must not suppress the real warning later."""
+    from app.providers.mock_sms_provider import MockSMSProvider
+
+    await _book(db, "closed")
+    await _grid(CLOSED_DAY, "disabled")
+    monkeypatch.setattr(
+        early_warning.sms_service, "provider_for", MagicMock(return_value=MockSMSProvider())
+    )
+
+    first = await run_early_warning(TODAY)
+
+    assert first.sent == {} and first.errors
+    send.assert_not_awaited()
+    assert not await database_service.has_early_warning("closed", SHEET_UNAVAILABLE)
 
 
 def test_endpoint_requires_scheduler_auth() -> None:

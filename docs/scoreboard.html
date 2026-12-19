@@ -270,8 +270,10 @@
     var trend = (rNow === null || rPrev === null) ? null : rNow - rPrev;
     $("rate-trend").innerHTML = trend === null ? ""
       : deltaEl(trend, true) + ' <span class="nodata">vs prior 4 weeks</span>';
+    var l4u = l4.unavailable || 0;
     $("rate-sub").textContent = l4t === 0
-      ? "No requests in the last 4 weeks."
+      ? (l4u ? l4u + " requests in the last 4 weeks, none raced: the club had closed the window."
+             : "No requests in the last 4 weeks.")
       : l4.booked + " of " + l4t + " requests booked, across " + l4.mornings + " race mornings"
         + (lastMissClause("last_4wk") || ".");
     $("rate-meter").style.width = (rNow || 0) + "%";

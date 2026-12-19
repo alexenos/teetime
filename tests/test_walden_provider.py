@@ -2051,6 +2051,30 @@ class TestIsWindowOpeningRace:
         assert not walden_provider_module._is_window_opening_race(date(2026, 12, 25), None)
 
 
+class TestClosureCutoff:
+    """The cutoff is the stated opening, even when staging runs past it."""
+
+    def test_late_staging_puts_the_cutoff_in_the_past(self) -> None:
+        now_ct = datetime(2026, 12, 18, 6, 30, 1)
+        with (
+            patch.object(walden_provider_module.CTDateTime, "now", return_value=now_ct),
+            patch.object(walden_provider_module.time_module, "time", return_value=100.0),
+        ):
+            cutoff = walden_provider_module._closure_cutoff_ms(
+                date(2026, 12, 25), datetime(2026, 12, 18, 6, 30)
+            )
+        # One second before "now" (100s), so a scan taken now cannot beat it.
+        assert cutoff == 99_000
+
+    def test_not_the_opening_race_has_no_cutoff(self) -> None:
+        assert (
+            walden_provider_module._closure_cutoff_ms(
+                date(2026, 12, 22), datetime(2026, 12, 18, 14, 1, 30)
+            )
+            is None
+        )
+
+
 class TestClubBlockedBeforeWindow:
     """Issue #572: only scans before the opening can tell a closure from a loss."""
 
@@ -2526,14 +2550,16 @@ class TestFindAndBookFastJS:
             fallback_window_minutes=32,
             skip_scroll=True,
             use_fast_js=True,
-            window_timestamp_ms=2_000,
-            window_opening_race=True,
+            window_timestamp_ms=9_000,
+            closure_cutoff_ms=2_000,
         )
 
         assert result.success is False
         assert result.unavailable is True
         assert "not a lost race" in (result.error_message or "")
         assert (result.error_message or "").endswith("Closed (cannot be reserved).")
+        # The cutoff is the unclamped opening, not window_timestamp_ms, which
+        # is clamped to "now" when staging runs late.
         provider._club_blocked_before_window.assert_called_once_with(time(8, 38), 32, 2_000)
 
     def test_an_adhoc_timed_attempt_is_never_called_unavailable(
