@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -2008,11 +2008,47 @@ class TestSlotFinderScript:
 
         assert out["windowStates"] == {"disabled": 2, "empty": 1, "reserved": 1}
 
+    def test_a_merged_event_row_covering_the_window_is_tallied(self) -> None:
+        """A row starting before the window still counts if its range covers it.
+
+        Matches walden_sheet_grid.rows_in_window, so the racer and the early
+        warning judge the same sheet the same way.
+        """
+        rows = [("08:26 AM-10:42 AM", 0), ("07:00 AM-07:30 AM", 0)]
+        classes = ["slotTeeDIV Event", "slotTeeDIV Event"]
+
+        out = self._scan(rows, time(9, 0), window=30, row_classes=classes)
+
+        assert out["windowStates"] == {"event": 1}
+        assert out["rejected"]["window"] == 2
+
     def test_a_row_with_no_state_div_is_unread_not_disabled(self) -> None:
         """A markup change must not read as a closure."""
         out = self._scan([("8:38 AM", 0)], time(8, 38))
 
         assert out["windowStates"] == {"unread": 1}
+
+
+class TestIsWindowOpeningRace:
+    """Issue #572: the verdict is only for the race that opens the date."""
+
+    def test_the_0630_race_seven_days_out_is_the_opening(self) -> None:
+        assert walden_provider_module._is_window_opening_race(
+            date(2026, 12, 25), datetime(2026, 12, 18, 6, 30)
+        )
+
+    def test_an_adhoc_run_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(
+            date(2026, 12, 22), datetime(2026, 12, 18, 14, 1, 30)
+        )
+
+    def test_a_0630_run_for_another_date_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(
+            date(2026, 12, 24), datetime(2026, 12, 18, 6, 30)
+        )
+
+    def test_no_execute_at_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(date(2026, 12, 25), None)
 
 
 class TestClubBlockedBeforeWindow:
@@ -2491,6 +2527,7 @@ class TestFindAndBookFastJS:
             skip_scroll=True,
             use_fast_js=True,
             window_timestamp_ms=2_000,
+            window_opening_race=True,
         )
 
         assert result.success is False
@@ -2498,6 +2535,35 @@ class TestFindAndBookFastJS:
         assert "not a lost race" in (result.error_message or "")
         assert (result.error_message or "").endswith("Closed (cannot be reserved).")
         provider._club_blocked_before_window.assert_called_once_with(time(8, 38), 32, 2_000)
+
+    def test_an_adhoc_timed_attempt_is_never_called_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An ad-hoc run is timed too, but its date's window opened days ago.
+
+        Its pre-locate scan sees rivals' reservations as ``disabled``, so a
+        full sheet would read as a closure. Only the 06:30 race may classify.
+        """
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_build_unavailability_detail", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_flush_pre_window_sheet", MagicMock())
+        provider._window_scans[(time(8, 38), 32)] = walden_provider_module._WindowScans(
+            first_blocked_ms=1, blocked_states={"disabled": 9}
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+            execute_at_timestamp_ms=2_000,
+            window_timestamp_ms=2_000,
+        )
+
+        assert result.unavailable is False
+        assert "not a lost race" not in (result.error_message or "")
 
     def test_an_untimed_attempt_is_never_called_unavailable(
         self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch

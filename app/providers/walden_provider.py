@@ -611,6 +611,25 @@ _SLOT_RESCAN_FINAL_INTERVAL_S = 0.1
 _SLOT_RESCAN_GRACE_MS = _CHAIN_ENABLED_MAX_WAIT_MS
 
 
+def _is_window_opening_race(target_date: date, execute_at: datetime | None) -> bool:
+    """Whether this run is the 06:30 race that opens ``target_date`` (issue #572).
+
+    Only then are the scans before ``execute_at`` taken before the date's
+    reservation window opened. An ad-hoc booking also runs timed, with
+    ``execute_at`` a minute or two from now (``_adhoc_execute_at``), for a date
+    whose window opened days ago. There, a row a rival has already reserved
+    reads ``disabled``, and a full sheet would look like a closure.
+    """
+    if execute_at is None:
+        return False
+    execute_ct = CTDateTime.to_naive_ct(execute_at)
+    opening = datetime.combine(
+        target_date - timedelta(days=settings.days_in_advance),
+        time(settings.booking_open_hour, settings.booking_open_minute),
+    )
+    return execute_ct == opening
+
+
 @dataclass
 class _WindowScans:
     """What the slot scans for one (target time, window) saw of its rows (#572)."""
@@ -648,6 +667,24 @@ var rejected = {course: 0, unparsed: 0, window: 0, capacity: 0, excluded: 0};
 // disabled before 06:30 is a window the club closed, not one we lost, and the
 // candidate list alone cannot say which. "unread" is a row with no state div.
 var windowStates = {};
+function tallyRow(row) {
+    var rowDiv = row.querySelector("div[id$=':slotTeeDIV']");
+    var rowClass = rowDiv ? (' ' + String(rowDiv.className).replace(/\\s+/g, ' ') + ' ') : '';
+    var rowState = !rowDiv ? 'unread'
+        : rowClass.indexOf(' Empty ') !== -1 ? 'empty'
+        : rowClass.indexOf(' Reserved ') !== -1 ? 'reserved'
+        : rowClass.indexOf(' ui-state-disabled ') !== -1 ? 'disabled'
+        : rowClass.indexOf(' Event ') !== -1 ? 'event'
+        : 'blocked';
+    windowStates[rowState] = (windowStates[rowState] || 0) + 1;
+}
+function toMinutes(hText, mText, ampmText) {
+    var hh = parseInt(hText);
+    var ap = ampmText.toUpperCase();
+    if (ap === 'PM' && hh !== 12) hh += 12;
+    if (ap === 'AM' && hh === 12) hh = 0;
+    return hh * 60 + parseInt(mText);
+}
 
 // Build exclude set for O(1) lookup
 var excludeSet = {};
@@ -692,17 +729,23 @@ for (var i = 0; i < items.length; i++) {
     var diff = Math.abs(slotMinutes - targetMinutes);
 
     // Check fallback window
-    if (diff > fallbackMinutes) { rejected.window++; continue; }
+    if (diff > fallbackMinutes) {
+        // A merged event row ("08:26 AM-10:42 AM") that starts outside the
+        // window can still cover it: tally it the way
+        // walden_sheet_grid.rows_in_window counts it, by range overlap.
+        var endMatch = timeText.match(/-\\s*(\\d{1,2}):(\\d{2})\\s*([AaPp][Mm])/);
+        if (endMatch) {
+            var endMinutes = toMinutes(endMatch[1], endMatch[2], endMatch[3]);
+            if (slotMinutes <= targetMinutes + fallbackMinutes
+                    && endMinutes >= targetMinutes - fallbackMinutes) {
+                tallyRow(item);
+            }
+        }
+        rejected.window++;
+        continue;
+    }
 
-    var rowDiv = item.querySelector("div[id$=':slotTeeDIV']");
-    var rowClass = rowDiv ? (' ' + String(rowDiv.className).replace(/\\s+/g, ' ') + ' ') : '';
-    var rowState = !rowDiv ? 'unread'
-        : rowClass.indexOf(' Empty ') !== -1 ? 'empty'
-        : rowClass.indexOf(' Reserved ') !== -1 ? 'reserved'
-        : rowClass.indexOf(' ui-state-disabled ') !== -1 ? 'disabled'
-        : rowClass.indexOf(' Event ') !== -1 ? 'event'
-        : 'blocked';
-    windowStates[rowState] = (windowStates[rowState] || 0) + 1;
+    tallyRow(item);
 
     // Grid alignment. This used to drop the slot, which assumes the
     // requested time sits on the sheet's own grid - ask for 8:00 when
@@ -1242,6 +1285,9 @@ class WaldenGolfProvider(ReservationProvider):
                             f"will re-scan at click time"
                         )
 
+            # Whether this is the 06:30 race that opens target_date: only then
+            # may a no-slot result be called a club closure (#572).
+            window_opening_race = _is_window_opening_race(target_date, execute_at)
             # Step 7 - Calculate execute_at timestamp for timed booking
             # Instead of Python waiting then calling JS, we inject JS that self-triggers
             # at the exact timestamp. This eliminates Python→Selenium→JS handoff latency.
@@ -1363,6 +1409,7 @@ class WaldenGolfProvider(ReservationProvider):
                         execute_at_timestamp_ms=use_timed_for_this_booking,
                         window_timestamp_ms=window_timestamp_ms,
                         target_date=target_date,
+                        window_opening_race=window_opening_race,
                     )
 
                     results.append(
@@ -2536,6 +2583,7 @@ class WaldenGolfProvider(ReservationProvider):
         execute_at_timestamp_ms: int | None = None,
         window_timestamp_ms: int | None = None,
         target_date: date | None = None,
+        window_opening_race: bool = False,
     ) -> BookingResult:
         """
         Find an available time slot and book it.
@@ -2583,6 +2631,10 @@ class WaldenGolfProvider(ReservationProvider):
             target_date: The date being booked. Only needed to resolve a
                             direct-HTTP outcome against the member's reservations
                             page; without it an unreadable response stays unresolved.
+            window_opening_race: True only for the 06:30 race that opens this
+                            date (``_is_window_opening_race``). Gates the
+                            club-blocked verdict (#572): on any other run the
+                            scans before ``execute_at`` are not pre-window.
 
         Returns:
             BookingResult with booking outcome
@@ -2653,7 +2705,7 @@ class WaldenGolfProvider(ReservationProvider):
                 opening = [
                     ms for ms in (execute_at_timestamp_ms, window_timestamp_ms) if ms is not None
                 ]
-                window_open_ms = min(opening) if opening else None
+                window_open_ms = min(opening) if opening and window_opening_race else None
                 blocked_states = (
                     self._club_blocked_before_window(
                         target_time, fallback_window_minutes, window_open_ms
