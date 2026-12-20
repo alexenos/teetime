@@ -2170,6 +2170,15 @@ class TestClubBlockedBeforeWindow:
 
         assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
 
+    def test_an_open_row_after_the_opening_vetoes_the_verdict(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """A row seen empty or reserved at any time shows the window was bookable."""
+        self._scan_at(provider, 1_000, {"disabled": 9})
+        self._scan_at(provider, 3_000, {"disabled": 8, "reserved": 1})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
     def test_an_unread_row_is_not_vouched_for(self, provider: WaldenGolfProvider) -> None:
         self._scan_at(provider, 1_000, {"disabled": 8, "unread": 1})
 

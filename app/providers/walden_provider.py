@@ -3518,14 +3518,16 @@ class WaldenGolfProvider(ReservationProvider):
         ``disabled``, so only scans taken before ``window_open_ms`` can tell a
         club block from a lost race. Returns the states only when at least one
         scan before the opening saw every row in the window club-blocked and no
-        scan before the opening saw one that was not; None otherwise.
+        scan at all saw one that was not; None otherwise. A later disabled row
+        is ambiguous, but a later empty or reserved one shows the window was
+        open to book, so it vetoes the verdict whenever it was seen.
         """
         scans = self._window_scans.get((target_time, fallback_window_minutes))
         if scans is None or scans.first_blocked_ms is None:
             return None
         if scans.first_blocked_ms >= window_open_ms:
             return None
-        if scans.first_unblocked_ms is not None and scans.first_unblocked_ms < window_open_ms:
+        if scans.first_unblocked_ms is not None:
             return None
         return scans.blocked_states
 
