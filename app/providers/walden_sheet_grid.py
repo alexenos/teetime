@@ -171,7 +171,20 @@ def window_blocked(slots: Iterable[GridSlot], target: time, window_minutes: int)
     club block from a full sheet. Every grid the observer stores is taken
     before its date's window opens: the watched date from the first snapshot,
     the later dates because they are past the seven-day horizon.
+
+    Also False unless some row of the sheet reaches the window's end (a merged
+    row by its end time). The sheet lazy-loads, so a read that stopped after a
+    run of blocked rows says nothing of the unloaded rows past them - the same
+    coverage rule the racer's slot finder applies (``windowCovered``).
     """
+    slots = list(slots)
+    window_end = target.hour * 60 + target.minute + window_minutes
+    reached = max(
+        ((slot.end or slot.start).hour * 60 + (slot.end or slot.start).minute for slot in slots),
+        default=-1,
+    )
+    if reached < window_end:
+        return False
     inside = rows_in_window(slots, target, window_minutes)
     return bool(inside) and all(slot.state in CLUB_BLOCKED_STATES for slot in inside)
 

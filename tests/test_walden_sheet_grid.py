@@ -228,7 +228,13 @@ class TestWindowBlocked:
     def test_every_row_disabled_is_blocked(self) -> None:
         # 2026-12-25: the whole sheet disabled under a holiday closure.
         slots = [GridSlot(time(8, m), "disabled") for m in range(0, 60, 8)]
+        slots += [GridSlot(time(9, m), "disabled") for m in range(4, 60, 8)]
         assert window_blocked(slots, self.TARGET, 32)
+
+    def test_a_read_that_stops_short_of_the_window_end_is_not_blocked(self) -> None:
+        # The sheet lazy-loads: rows past 8:56 were never read, and could be empty.
+        slots = [GridSlot(time(8, m), "disabled") for m in range(0, 60, 8)]
+        assert not window_blocked(slots, self.TARGET, 32)
 
     def test_one_empty_row_is_not_blocked(self) -> None:
         slots = [GridSlot(time(8, 0), "disabled"), GridSlot(time(8, 38), "empty")]

@@ -1113,6 +1113,10 @@ class WaldenGolfProvider(ReservationProvider):
         # wrong day is worse than none. Also releases the last run's member data
         # when the provider is reused.
         self._pre_window_sheet = None
+        # The same for the closure evidence (#572): its key is only (time,
+        # window), so a reused provider would otherwise let an earlier date's
+        # blocked scan stand as this date's pre-opening evidence.
+        self._window_scans = {}
 
         if not requests:
             return BatchBookingResult()

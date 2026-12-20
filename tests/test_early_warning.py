@@ -72,7 +72,8 @@ async def _book(
 
 
 async def _grid(on: date, state: str) -> None:
-    slots = [GridSlot(time(8, minute), state) for minute in range(0, 60, 8)]
+    # 08:00 to 09:52: a read that reaches past the 08:38 +/- 32 window's end.
+    slots = [GridSlot(time(8 + m // 60, m % 60), state) for m in range(0, 120, 8)]
     await database_service.save_tee_sheet_grid(on, slots, captured_at=READ_AT, source="observer")
 
 
@@ -238,7 +239,7 @@ async def test_a_grid_read_after_the_window_opened_is_not_evidence(
 ) -> None:
     """After 06:30, rows rivals reserved read disabled too."""
     await _book(db, "late")
-    slots = [GridSlot(time(8, minute), "disabled") for minute in range(0, 60, 8)]
+    slots = [GridSlot(time(8 + m // 60, m % 60), "disabled") for m in range(0, 120, 8)]
     await database_service.save_tee_sheet_grid(
         CLOSED_DAY, slots, captured_at=datetime(2026, 12, 18, 12, 31), source="observer"
     )

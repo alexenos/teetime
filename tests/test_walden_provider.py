@@ -2269,6 +2269,17 @@ class TestPreWindowSheetCapture:
 
         assert provider._pre_window_sheet is None
 
+    def test_a_new_batch_drops_the_previous_closure_evidence(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """Issue #572: an earlier date's blocked scan is not this date's evidence."""
+        with patch("app.providers.walden_provider.time_module.time", return_value=1.0):
+            provider._note_window_states(time(8, 38), 32, {"disabled": 9}, covered=True)
+
+        provider._book_multiple_tee_times_sync(date(2026, 8, 16), [], None)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 2_000) is None
+
     def test_no_sheet_says_so_rather_than_going_quiet(
         self, provider: WaldenGolfProvider, caplog: pytest.LogCaptureFixture
     ) -> None:
