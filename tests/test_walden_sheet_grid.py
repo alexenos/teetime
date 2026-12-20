@@ -237,15 +237,27 @@ class TestWindowBlocked:
         assert not window_blocked(slots, self.TARGET, 32)
 
     def test_one_empty_row_is_not_blocked(self) -> None:
-        slots = [GridSlot(time(8, 0), "disabled"), GridSlot(time(8, 38), "empty")]
+        slots = [
+            GridSlot(time(8, 0), "disabled"),
+            GridSlot(time(8, 38), "empty"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
         assert not window_blocked(slots, self.TARGET, 32)
 
     def test_one_reserved_row_means_a_race_happened(self) -> None:
-        slots = [GridSlot(time(8, 30), "disabled"), GridSlot(time(8, 46), "reserved")]
+        slots = [
+            GridSlot(time(8, 30), "disabled"),
+            GridSlot(time(8, 46), "reserved"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
         assert not window_blocked(slots, self.TARGET, 32)
 
     def test_unrecognised_state_is_not_vouched_for(self) -> None:
-        slots = [GridSlot(time(8, 30), "disabled"), GridSlot(time(8, 46), "blocked")]
+        slots = [
+            GridSlot(time(8, 30), "disabled"),
+            GridSlot(time(8, 46), "blocked"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
         assert not window_blocked(slots, self.TARGET, 32)
 
     def test_rows_outside_the_window_do_not_count(self) -> None:

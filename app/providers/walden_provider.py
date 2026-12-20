@@ -3626,8 +3626,14 @@ class WaldenGolfProvider(ReservationProvider):
             candidates = found or []
             rejected, scanned, window_states = {}, "?", {}
             window_covered = False
+        # A Northgate row whose time could not be read was never classified,
+        # so a scan with one cannot vouch for a closed window (#572).
+        unread_times = int(rejected.get("unparsed") or 0)
         self._note_window_states(
-            target_time, fallback_window_minutes, window_states, covered=window_covered
+            target_time,
+            fallback_window_minutes,
+            window_states,
+            covered=window_covered and not unread_times,
         )
 
         # Logged whether or not anything was found, and before the verdict: when

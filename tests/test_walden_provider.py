@@ -1830,6 +1830,35 @@ class TestFindTargetSlotJS:
 
         assert [(c["hours"], c["minutes"]) for c in ranked] == [(8, 42), (8, 50)]
 
+    def test_a_scan_with_an_unread_time_is_not_closure_evidence(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """Issue #572: a Northgate row whose time was unreadable was never classified."""
+        mock_driver = MagicMock()
+        mock_driver.execute_script.return_value = {
+            "candidates": [],
+            "rejected": {"unparsed": 1},
+            "windowStates": {"disabled": 8},
+            "windowCovered": True,
+        }
+
+        provider._rank_candidate_slots_js(mock_driver, time(8, 38), 4, 32, 8)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 10**15) is None
+
+    def test_a_covered_blocked_scan_is_closure_evidence(self, provider: WaldenGolfProvider) -> None:
+        mock_driver = MagicMock()
+        mock_driver.execute_script.return_value = {
+            "candidates": [],
+            "rejected": {},
+            "windowStates": {"disabled": 8},
+            "windowCovered": True,
+        }
+
+        provider._rank_candidate_slots_js(mock_driver, time(8, 38), 4, 32, 8)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 10**15) == {"disabled": 8}
+
     def test_ranking_is_empty_when_no_slots(self, provider: WaldenGolfProvider) -> None:
         """A driver that returns nothing yields no candidates, not a None to unpack."""
         mock_driver = MagicMock()
