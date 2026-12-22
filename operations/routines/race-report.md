@@ -141,9 +141,19 @@ on record has approached it.
 
 ## The prompt
 
-**Status: pending paste (#572).** The text below adds the `unavailable` outcome
-and has not been pasted into the trigger yet; until it is, the live Routine
-scores a club-blocked window as `miss`. Before that: **clean.** On 2026-11-01 the live trigger's `prompt` field was read with
+**Status: one block to re-paste.** The #572 text was pasted after #574 merged,
+and on 2026-12-22 the live trigger's `prompt` field was read with `get_trigger`
+and compared word for word against the text below, ignoring the markdown the
+routines UI drops (backticks, `**`, heading and list markers). It matches except
+the ledger schema example. There the UI read four placeholders as HTML tags and
+deleted them: `<run date CT>`, `<path or null>`, `<number or null>` and
+`<required when ok is false>`, leaving `"date":""`, `"report":,"pr":,` and
+`"note":""`. A placeholder with no space survives (`<true|false>`,
+`<YYYY-MM-DD>`). The four are now written in braces, `{run date CT}` and so on;
+re-paste the schema block and check it again. Not established: whether the
+live text before 2026-12-22 had the same gap.
+
+Before #572: **clean.** On 2026-11-01 the live trigger's `prompt` field was read with
 `get_trigger` and compared word for word against the text below: it matches,
 including the 2026-10-03 Gate A change and the 2026-10-31 chat/notification
 change. Both were pasted in together on or before that date. This file is the
@@ -153,7 +163,7 @@ with *"Agents can only update routines they created"*. Applying a future change
 is a paste into `https://claude.ai/code/routines/trig_018RqvzqheiZPsSMCWf6XCiH`,
 followed by the same word-for-word check.
 
-### What changed from the deployed text (#572, not yet pasted)
+### What changed from the deployed text (#572, pasted 2026-12-22)
 
 **A fourth outcome, `unavailable`.** A request the racer logged
 `BOOKING_UNAVAILABLE` for (the club had blocked every row in its window before
@@ -164,7 +174,7 @@ gains an `unavailable` count. Rows already written keep three keys, and
 (Step 4a and the push-notification rule) gain a fourth verdict, "not raced
 (club closed)", so the outcome has a permitted wording.
 
-**Paste only after #574 has merged.** A row with an `unavailable` key fails
+**Paste only after #574 has merged** (it merged 2026-12-22). A row with an `unavailable` key fails
 the rollup check in the `derive_scoreboard.py` on `main` before #574, which
 would stop the scoreboard's publication until the reader catches up.
 
@@ -243,12 +253,12 @@ named for the run date in Central Time, written with `gcloud storage cp`. The se
 
 The schema is in operations/ledger/README.md. Read it rather than inventing fields. The shape:
 
-{"date":"<run date CT>","routine":"race-report","ok":<true|false>,
- "raced":<true|false>,"report":<path or null>,"pr":<number or null>,
+{"date":"{run date CT}","routine":"race-report","ok":<true|false>,
+ "raced":<true|false>,"report":{path or null},"pr":{number or null},
  "requests":[{"member":null,"requested":"HH:MM","booked":"HH:MM or null","outcome":"exact|fallback|miss|unavailable"}],
  "outcome":{"exact":N,"fallback":N,"miss":N,"unavailable":N},
  "confirmed_slots":<true|false>,
- "note":"<required when ok is false>"}
+ "note":"{required when ok is false}"}
 
 `member` is null for now. It is specified as a salted hash prefix, and no salt exists in Secret Manager yet, so there is nothing to compute. Do not substitute a phone number, a name, or anything else that identifies a person - this repository is public. The requested time distinguishes one request from another on a morning, which is enough for every metric currently defined.
 
