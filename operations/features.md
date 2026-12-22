@@ -64,6 +64,7 @@ deployed value can differ from the default (`CLAUDE.md`, "Verify an apply").
 | Self-service onboarding | You connect your own club login on a private page and the admin never sees it. Anyone in the members' Telegram group can use the bot, and leaving the group deletes your login. | `live` | `app/api/onboarding.py`, `app/services/member_setup.py`, `app/services/telegram_members.py` | 2026-10-18 | Members group access, `telegram_group_access_enabled` on since 2026-10-03 |
 | Member pseudonyms and log safety | Your name stays out of logs and the public repository; you appear as a label such as Member A. After `/forget`, your booking history is kept under that label instead of your account. | `live` | `app/services/pseudonyms.py`, `app/log_safety.py` | 2026-10-18 |  |
 | Data retention | Old conversations and stale logins are deleted on a schedule, and a member who sent `/forget` has their finished bookings moved under their label each night. | `live` | `app/services/retention.py` | 2026-10-18 | Reached from `app/api/jobs.py` (`/purge-expired`) |
+| Early warning | A heads-up message when something the bot can already see means your booking cannot succeed - today, the club blocking every tee time around yours (a holiday, an event) before race morning. | `experimental` | `app/services/early_warning.py` | proposed | Reached from `app/api/jobs.py` (`/early-warning`), daily at 18:00 CT (`terraform/main.tf`, `early_warning`). Seed of a general early-warning system (#572); one detector, `sheet_unavailable`, reading the observer's stored grids |
 
 ## Messaging
 

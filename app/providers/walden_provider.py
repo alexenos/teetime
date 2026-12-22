@@ -8,6 +8,7 @@ import threading
 import time as time_module
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any, TypeVar
 
@@ -55,6 +56,7 @@ from app.providers.walden_http_booker import (
     container_message_text,
 )
 from app.providers.walden_http_login import LOGIN_REJECTED_MESSAGE, LoginOutcome, classify_response
+from app.providers.walden_sheet_grid import CLUB_BLOCKED_STATES
 from app.utils.timezone import CTDateTime
 
 logger = logging.getLogger(__name__)
@@ -609,6 +611,49 @@ _SLOT_RESCAN_FINAL_INTERVAL_S = 0.1
 _SLOT_RESCAN_GRACE_MS = _CHAIN_ENABLED_MAX_WAIT_MS
 
 
+def _is_window_opening_race(target_date: date, execute_at: datetime | None) -> bool:
+    """Whether this run is the 06:30 race that opens ``target_date`` (issue #572).
+
+    Only then are the scans before ``execute_at`` taken before the date's
+    reservation window opened. An ad-hoc booking also runs timed, with
+    ``execute_at`` a minute or two from now (``_adhoc_execute_at``), for a date
+    whose window opened days ago. There, a row a rival has already reserved
+    reads ``disabled``, and a full sheet would look like a closure.
+    """
+    if execute_at is None:
+        return False
+    execute_ct = CTDateTime.to_naive_ct(execute_at)
+    opening = datetime.combine(
+        target_date - timedelta(days=settings.days_in_advance),
+        time(settings.booking_open_hour, settings.booking_open_minute),
+    )
+    return execute_ct == opening
+
+
+def _closure_cutoff_ms(target_date: date, execute_at: datetime | None) -> int | None:
+    """The club's stated opening as epoch ms, for the race that opens the date.
+
+    None on any other run. Unclamped on purpose: when staging runs past 06:30
+    this lies in the past, so no scan taken after the opening can beat it -
+    unlike ``window_timestamp_ms``, which is clamped to "now" (issue #572).
+    Derived from the opening alone, with no read of the clock, so a pause
+    between two reads cannot move it past the opening. Scans are stamped
+    with the same host clock (``time_module.time``), so the two compare.
+    """
+    if execute_at is None or not _is_window_opening_race(target_date, execute_at):
+        return None
+    return int(CTDateTime.normalize_to_ct(execute_at).timestamp() * 1000)
+
+
+@dataclass
+class _WindowScans:
+    """What the slot scans for one (target time, window) saw of its rows (#572)."""
+
+    first_blocked_ms: int | None = None
+    first_unblocked_ms: int | None = None
+    blocked_states: dict[str, int] = field(default_factory=dict)
+
+
 # The slot scan, as a module constant so a test can run the exact string the
 # browser is handed. Its ranking is load-bearing - grid-aligned first, then
 # nearest the requested time - and a test that re-sorts its own fixture proves
@@ -631,6 +676,34 @@ var candidates = [];
 // on 2026-08-08 could not be read as "the sheet was full" or "we
 // rejected bookable slots", and those call for opposite fixes.
 var rejected = {course: 0, unparsed: 0, window: 0, capacity: 0, excluded: 0};
+
+// The state of every Northgate row inside the window, in the vocabulary
+// walden_sheet_grid.row_state uses. Issue #572: a window whose rows are all
+// disabled before 06:30 is a window the club closed, not one we lost, and the
+// candidate list alone cannot say which. "unread" is a row with no state div.
+var windowStates = {};
+function tallyRow(row) {
+    var rowDiv = row.querySelector("div[id$=':slotTeeDIV']");
+    var rowClass = rowDiv ? (' ' + String(rowDiv.className).replace(/\\s+/g, ' ') + ' ') : '';
+    var rowState = !rowDiv ? 'unread'
+        : rowClass.indexOf(' Empty ') !== -1 ? 'empty'
+        : rowClass.indexOf(' Reserved ') !== -1 ? 'reserved'
+        : rowClass.indexOf(' ui-state-disabled ') !== -1 ? 'disabled'
+        : rowClass.indexOf(' Event ') !== -1 ? 'event'
+        : 'blocked';
+    windowStates[rowState] = (windowStates[rowState] || 0) + 1;
+}
+// The latest minute any loaded Northgate row reaches, a merged row by its end.
+// The datascroller lazy-loads, so a tally of the rows rendered so far can
+// stop short of the window's end; windowCovered says whether it reached it.
+var lastLoadedMinutes = -1;
+function toMinutes(hText, mText, ampmText) {
+    var hh = parseInt(hText);
+    var ap = ampmText.toUpperCase();
+    if (ap === 'PM' && hh !== 12) hh += 12;
+    if (ap === 'AM' && hh === 12) hh = 0;
+    return hh * 60 + parseInt(mText);
+}
 
 // Build exclude set for O(1) lookup
 var excludeSet = {};
@@ -673,9 +746,26 @@ for (var i = 0; i < items.length; i++) {
 
     var slotMinutes = h * 60 + m;
     var diff = Math.abs(slotMinutes - targetMinutes);
+    var endMatch = timeText.match(/-\\s*(\\d{1,2}):(\\d{2})\\s*([AaPp][Mm])/);
+    var endMinutes = endMatch ? toMinutes(endMatch[1], endMatch[2], endMatch[3]) : slotMinutes;
+    if (endMinutes > lastLoadedMinutes) lastLoadedMinutes = endMinutes;
 
     // Check fallback window
-    if (diff > fallbackMinutes) { rejected.window++; continue; }
+    if (diff > fallbackMinutes) {
+        // A merged event row ("08:26 AM-10:42 AM") that starts outside the
+        // window can still cover it: tally it the way
+        // walden_sheet_grid.rows_in_window counts it, by range overlap.
+        if (endMatch) {
+            if (slotMinutes <= targetMinutes + fallbackMinutes
+                    && endMinutes >= targetMinutes - fallbackMinutes) {
+                tallyRow(item);
+            }
+        }
+        rejected.window++;
+        continue;
+    }
+
+    tallyRow(item);
 
     // Grid alignment. This used to drop the slot, which assumes the
     // requested time sits on the sheet's own grid - ask for 8:00 when
@@ -743,7 +833,9 @@ candidates.sort(function (a, b) {
     return (a.hours * 60 + a.minutes) - (b.hours * 60 + b.minutes);
 });
 
-return {candidates: candidates, rejected: rejected, scanned: items.length};
+return {candidates: candidates, rejected: rejected, scanned: items.length,
+        windowStates: windowStates,
+        windowCovered: lastLoadedMinutes >= targetMinutes + fallbackMinutes};
 """
 
 
@@ -805,6 +897,10 @@ class WaldenGolfProvider(ReservationProvider):
         # the window has opened and other members have taken slots - which is
         # exactly the difference in question. Uploaded only if the booking fails.
         self._pre_window_sheet: str | None = None
+        # Per (target time, window): when a slot scan first saw the window's
+        # rows all club-blocked, and when one first saw any row that was not.
+        # Read by _club_blocked_before_window (issue #572).
+        self._window_scans: dict[tuple[time, int], _WindowScans] = {}
         if not member_number or not password:
             logger.warning("Walden Golf credentials not configured for this provider instance.")
 
@@ -1017,6 +1113,10 @@ class WaldenGolfProvider(ReservationProvider):
         # wrong day is worse than none. Also releases the last run's member data
         # when the provider is reused.
         self._pre_window_sheet = None
+        # The same for the closure evidence (#572): its key is only (time,
+        # window), so a reused provider would otherwise let an earlier date's
+        # blocked scan stand as this date's pre-opening evidence.
+        self._window_scans = {}
 
         if not requests:
             return BatchBookingResult()
@@ -1210,6 +1310,9 @@ class WaldenGolfProvider(ReservationProvider):
                             f"will re-scan at click time"
                         )
 
+            # The cutoff a scan must beat to count as pre-window evidence of a
+            # club closure (#572); None unless this is the race opening the date.
+            closure_cutoff_ms = _closure_cutoff_ms(target_date, execute_at)
             # Step 7 - Calculate execute_at timestamp for timed booking
             # Instead of Python waiting then calling JS, we inject JS that self-triggers
             # at the exact timestamp. This eliminates Python→Selenium→JS handoff latency.
@@ -1331,6 +1434,7 @@ class WaldenGolfProvider(ReservationProvider):
                         execute_at_timestamp_ms=use_timed_for_this_booking,
                         window_timestamp_ms=window_timestamp_ms,
                         target_date=target_date,
+                        closure_cutoff_ms=closure_cutoff_ms,
                     )
 
                     results.append(
@@ -2504,6 +2608,7 @@ class WaldenGolfProvider(ReservationProvider):
         execute_at_timestamp_ms: int | None = None,
         window_timestamp_ms: int | None = None,
         target_date: date | None = None,
+        closure_cutoff_ms: int | None = None,
     ) -> BookingResult:
         """
         Find an available time slot and book it.
@@ -2551,6 +2656,11 @@ class WaldenGolfProvider(ReservationProvider):
             target_date: The date being booked. Only needed to resolve a
                             direct-HTTP outcome against the member's reservations
                             page; without it an unreadable response stays unresolved.
+            closure_cutoff_ms: The club's stated opening (epoch ms) for the
+                            06:30 race that opens this date, None on any other
+                            run (``_is_window_opening_race``). A no-slot result
+                            is called a club closure (#572) only on scans that
+                            beat it; None never classifies.
 
         Returns:
             BookingResult with booking outcome
@@ -2614,6 +2724,31 @@ class WaldenGolfProvider(ReservationProvider):
                 )
                 if detail:
                     error_message += f". {detail}"
+                window_open_ms = closure_cutoff_ms
+                blocked_states = (
+                    self._club_blocked_before_window(
+                        target_time, fallback_window_minutes, window_open_ms
+                    )
+                    if window_open_ms is not None
+                    else None
+                )
+                if blocked_states is not None:
+                    # Issue #572: the club closed the window before it opened.
+                    # The race report scores this line `unavailable`, not `miss`.
+                    logger.warning(
+                        "SHEET_UNAVAILABLE: every Northgate row within %d min of %s was "
+                        "club-blocked before the window opened (%s) - nothing to reserve",
+                        fallback_window_minutes,
+                        target_time.strftime("%I:%M %p"),
+                        ", ".join(f"{k}={v}" for k, v in sorted(blocked_states.items())),
+                    )
+                    error_message = (
+                        f"The club had blocked every tee time within {fallback_window_minutes} "
+                        f"minutes of {target_time.strftime('%I:%M %p')} before booking opened, "
+                        f"so there was nothing to reserve - this was not a lost race."
+                    )
+                    if detail:
+                        error_message += f" {detail}"
                 # The case the sheet was staged for. "Nothing was bookable" is
                 # the finder's account of a sheet nobody else can see, and this
                 # is the one path where the sheet is the whole answer.
@@ -2622,6 +2757,7 @@ class WaldenGolfProvider(ReservationProvider):
                     success=False,
                     course_name=self.NORTHGATE_COURSE_NAME,
                     error_message=error_message,
+                    unavailable=blocked_states is not None,
                 )
 
             booked_time = time(slot_info["hours"], slot_info["minutes"])
@@ -3339,6 +3475,62 @@ class WaldenGolfProvider(ReservationProvider):
         )
         return None
 
+    def _note_window_states(
+        self,
+        target_time: time,
+        fallback_window_minutes: int,
+        states: dict[str, Any],
+        *,
+        covered: bool,
+    ) -> None:
+        """Record what one slot scan saw of the window's rows (issue #572).
+
+        A scan with no rows in the window says nothing either way - the sheet
+        may not have rendered yet - and is not recorded. Nor is a blocked-only
+        scan whose loaded rows stop short of the window's end (``covered``
+        false): an unloaded row past them could be empty, so it is not
+        evidence of a closure. Any open row is evidence either way.
+        """
+        counts = {name: int(count) for name, count in states.items() if count}
+        if not counts:
+            return
+        now_ms = int(time_module.time() * 1000)
+        scans = self._window_scans.setdefault(
+            (target_time, fallback_window_minutes), _WindowScans()
+        )
+        if all(name in CLUB_BLOCKED_STATES for name in counts):
+            if not covered:
+                return
+            if scans.first_blocked_ms is None:
+                scans.first_blocked_ms = now_ms
+            scans.blocked_states = counts
+        elif scans.first_unblocked_ms is None:
+            scans.first_unblocked_ms = now_ms
+
+    def _club_blocked_before_window(
+        self, target_time: time, fallback_window_minutes: int, window_open_ms: int
+    ) -> dict[str, int] | None:
+        """The window's row states if the club had blocked it before it opened.
+
+        Issue #572. Before the reservation window opens, a normal morning's rows
+        in the window read ``Empty`` (the 06:28 pre-locate finds them as
+        candidates). After it opens, a row a rival has just reserved also reads
+        ``disabled``, so only scans taken before ``window_open_ms`` can tell a
+        club block from a lost race. Returns the states only when at least one
+        scan before the opening saw every row in the window club-blocked and no
+        scan at all saw one that was not; None otherwise. A later disabled row
+        is ambiguous, but a later empty or reserved one shows the window was
+        open to book, so it vetoes the verdict whenever it was seen.
+        """
+        scans = self._window_scans.get((target_time, fallback_window_minutes))
+        if scans is None or scans.first_blocked_ms is None:
+            return None
+        if scans.first_blocked_ms >= window_open_ms:
+            return None
+        if scans.first_unblocked_ms is not None:
+            return None
+        return scans.blocked_states
+
     def _find_target_slot_js(
         self,
         driver: webdriver.Chrome,
@@ -3430,22 +3622,36 @@ class WaldenGolfProvider(ReservationProvider):
             candidates: list[dict[str, Any]] = found.get("candidates") or []
             rejected: dict[str, Any] = found.get("rejected") or {}
             scanned: Any = found.get("scanned", "?")
+            window_states: dict[str, Any] = found.get("windowStates") or {}
+            window_covered = found.get("windowCovered") is True
         else:
             candidates = found or []
-            rejected, scanned = {}, "?"
+            rejected, scanned, window_states = {}, "?", {}
+            window_covered = False
+        # A Northgate row whose time could not be read was never classified,
+        # so a scan with one cannot vouch for a closed window (#572).
+        unread_times = int(rejected.get("unparsed") or 0)
+        self._note_window_states(
+            target_time,
+            fallback_window_minutes,
+            window_states,
+            covered=window_covered and not unread_times,
+        )
 
         # Logged whether or not anything was found, and before the verdict: when
         # a morning comes back with no fallbacks, this line is what separates a
         # full sheet from a finder that threw bookable slots away.
         logger.info(
             "BOOKING_DEBUG: Slot scan of %s row(s) for %s, %d player(s), +/-%d min - "
-            "%d candidate(s); dropped %s",
+            "%d candidate(s); dropped %s; window rows %s",
             scanned,
             target_time.strftime("%I:%M %p"),
             num_players,
             fallback_window_minutes,
             len(candidates),
             ", ".join(f"{name}={count}" for name, count in rejected.items() if count) or "nothing",
+            ", ".join(f"{name}={count}" for name, count in sorted(window_states.items()) if count)
+            or "none",
         )
 
         if candidates:
