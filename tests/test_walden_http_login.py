@@ -7,6 +7,7 @@ with scripts/probe_http_login.py capture-rejected and sanitized).
 """
 
 import asyncio
+import base64
 import logging
 import re
 import urllib.parse
@@ -21,6 +22,7 @@ from app.providers.walden_http_login import (
     check_login,
     classify_response,
     parse_login_form,
+    password_as_submitted,
     signed_in_state,
 )
 
@@ -77,6 +79,31 @@ class TestParseLoginForm:
 
     def test_form_without_csrf_token_is_not_usable(self) -> None:
         assert parse_login_form(LOGIN_PAGE.replace("p_auth=e9Gaodto", ""), BASE) is None
+
+
+class TestPasswordAsSubmitted:
+    """The page's script base64-encodes the password; the check must match it."""
+
+    @pytest.mark.parametrize("page", [LOGIN_PAGE, REJECTED_PAGE], ids=["login", "rejected"])
+    def test_encoded_as_the_captured_pages_do(self, page: str) -> None:
+        assert password_as_submitted(page, "Abcd1234!") == "QWJjZDEyMzQh"
+
+    def test_renamed_variable_still_encodes(self) -> None:
+        """A miss here would tell members their correct password is wrong."""
+        page = LOGIN_PAGE.replace("btoa(passwordVal)", "btoa(password.value)")
+        assert "btoa(password.value)" in page
+        assert password_as_submitted(page, "Abcd1234!") == "QWJjZDEyMzQh"
+
+    def test_latin1_matches_btoa(self) -> None:
+        # window.btoa("é") is "6Q==": one Latin-1 byte, not two UTF-8 ones.
+        assert password_as_submitted(LOGIN_PAGE, "é") == "6Q=="
+
+    def test_character_btoa_refuses_is_sent_as_typed(self) -> None:
+        assert password_as_submitted(LOGIN_PAGE, "pass–word") == "pass–word"
+
+    def test_page_without_the_script_sends_it_as_typed(self) -> None:
+        page = LOGIN_PAGE.replace("window.btoa(passwordVal)", "passwordVal")
+        assert password_as_submitted(page, PASSWORD) == PASSWORD
 
 
 class TestClassifyResponse:
@@ -150,7 +177,8 @@ class TestCheckLogin:
         body = dict(urllib.parse.parse_qsl(post.content.decode()))
         prefix = "_com_liferay_login_web_portlet_LoginPortlet_"
         assert body[f"{prefix}login"] == LOGIN
-        assert body[f"{prefix}password"] == PASSWORD
+        # Encoded by the page's own script in a browser, so encoded here.
+        assert base64.b64decode(body[f"{prefix}password"]).decode() == PASSWORD
         assert body[f"{prefix}formDate"] == "1769984867797"
         assert "COOKIE_SUPPORT=true" in post.headers.get("cookie", "")
         # Signed out afterwards, leaving no session behind.
@@ -358,5 +386,6 @@ class TestLogSafety:
         check = await check_login(LOGIN, PASSWORD, base_url=BASE, transport=walden.transport())
 
         assert PASSWORD not in caplog.text
+        assert password_as_submitted(LOGIN_PAGE, PASSWORD) not in caplog.text
         assert PASSWORD not in check.reason
         assert LOGIN not in check.reason

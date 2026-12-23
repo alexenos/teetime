@@ -329,10 +329,16 @@ resource "google_cloud_run_v2_service" "teetime" {
           cpu    = var.cloud_run_cpu
           memory = var.cloud_run_memory
         }
-        # The Discord gateway holds a WebSocket outside of any HTTP request;
-        # with the default (cpu_idle = true) the instance is CPU-throttled
-        # between requests and the gateway connection starves.
-        cpu_idle = var.messaging_channel == "discord" ? false : true
+        # CPU stays allocated for the instance's whole life, not only during
+        # requests. Two things run outside any HTTP request: the Discord
+        # gateway's WebSocket, and an ad-hoc booking, which the Telegram webhook
+        # starts as a background task after it has already answered 200. With
+        # cpu_idle = true both are CPU-throttled; on 2026-12-13 a throttled
+        # ad-hoc booking's Chrome never started (DevToolsActivePort file doesn't
+        # exist). While cloud_run_min_instances is 0 an idle service still scales
+        # to zero, so the cost is only the minutes an instance stays up; at 1
+        # (required for Discord) it is billed around the clock.
+        cpu_idle = false
       }
 
       # Shared with the racer job - see local.booking_env.
@@ -740,6 +746,37 @@ resource "google_cloud_scheduler_job" "purge_expired" {
   http_target {
     http_method = "POST"
     uri         = "${local.cloud_run_url}/jobs/purge-expired"
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = local.cloud_run_url
+    }
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# Warns members about upcoming bookings that cannot succeed (issue #572). 18:00,
+# after the workday: anything it finds - a closed day, and later a change on the
+# club's site - leaves about twelve hours to fix or tell members before the next
+# morning's 06:28 race. It runs long after the observer (06:25) has recorded the
+# day's sheet grids, and it uses no browser, so it cannot contend with the racer.
+resource "google_cloud_scheduler_job" "early_warning" {
+  name             = "${local.service_name}-early-warning"
+  description      = "Warn members about bookings that cannot succeed (issue #572)"
+  schedule         = "0 18 * * *"
+  time_zone        = var.timezone
+  attempt_deadline = "120s"
+
+  # A warning is recorded once delivered and never sent twice, so a retry
+  # after a lost acknowledgement re-sends nothing.
+  retry_config {
+    retry_count = 1
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "${local.cloud_run_url}/jobs/early-warning"
 
     oidc_token {
       service_account_email = google_service_account.scheduler.email

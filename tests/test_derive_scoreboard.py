@@ -46,7 +46,7 @@ def _quiet(day: dt.date, routine: str = "race-report", ok: bool = True) -> dict[
 
 
 def _raced(day: dt.date, outcome: str = "exact", backfill: bool = False) -> dict[str, Any]:
-    booked = None if outcome == "miss" else ("08:00" if outcome == "exact" else "08:08")
+    booked = None if outcome in ds.UNBOOKED else ("08:00" if outcome == "exact" else "08:08")
     row: dict[str, Any] = {
         "date": day.isoformat(),
         "routine": "race-report",
@@ -224,6 +224,7 @@ def test_outcome_split_counts_backfill_and_routine_races_but_not_quiet_mornings(
         "mornings": 2,
         "booked": 1,
         "miss": 1,
+        "unavailable": 0,
         "exact": 1,
         "fallback": 0,
     }
@@ -354,7 +355,44 @@ def test_exact_and_fallback_are_published_whether_or_not_slots_were_confirmed() 
     agreed["confirmed_slots"] = True
     rows = [_raced(before, backfill=True), agreed]
     o = ds.derive(rows, _ct(RACE_START, 7, 30), _no_corrections)["outcome"]
-    assert o["all_time"] == {"mornings": 2, "booked": 2, "miss": 0, "exact": 1, "fallback": 1}
+    assert o["all_time"] == {
+        "mornings": 2,
+        "booked": 2,
+        "miss": 0,
+        "unavailable": 0,
+        "exact": 1,
+        "fallback": 1,
+    }
+
+
+def test_an_unavailable_request_is_neither_booked_nor_a_miss() -> None:
+    """Issue #572: the club blocked the window; there was no race to lose."""
+    rows = [_raced(RACE_START, "unavailable"), _raced(RACE_START + dt.timedelta(days=1))]
+    board = ds.derive(rows, _ct(RACE_START + dt.timedelta(days=1), 7, 30), _no_corrections)
+    assert board["outcome"]["all_time"] == {
+        "mornings": 2,
+        "booked": 1,
+        "miss": 0,
+        "unavailable": 1,
+        "exact": 1,
+        "fallback": 0,
+    }
+    assert board["outcome"]["last_miss"] is None
+
+
+def test_a_row_written_before_unavailable_existed_still_rolls_up() -> None:
+    row = _raced(RACE_START, "miss")
+    row["outcome"] = {"exact": 0, "fallback": 0, "miss": 1}
+    board = ds.derive([row], _ct(RACE_START, 7, 30), _no_corrections)
+    assert board["outcome"]["all_time"]["miss"] == 1
+    assert board["outcome"]["all_time"]["unavailable"] == 0
+
+
+def test_an_unavailable_request_with_a_booked_time_is_rejected() -> None:
+    row = _raced(RACE_START, "unavailable")
+    row["requests"][0]["booked"] = "08:00"
+    with pytest.raises(ValueError, match="booked and outcome disagree"):
+        ds.derive([row], _ct(RACE_START, 7, 30), _no_corrections)
 
 
 def test_backfill_banner_condition_counts_only_routine_races() -> None:

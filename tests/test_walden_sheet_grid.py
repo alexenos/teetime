@@ -22,6 +22,7 @@ from app.providers.walden_sheet_grid import (
     row_state,
     slots_from_json,
     slots_to_json,
+    window_blocked,
 )
 from scripts.observer_observations import parse_sheet
 
@@ -217,6 +218,65 @@ class TestSheetGrid:
             GridSlot(time(18, 0), "blocked"),
         )
         assert slots_from_json(slots_to_json(slots)) == slots
+
+
+class TestWindowBlocked:
+    """Issue #572: a window the club has blocked is not a race the bot lost."""
+
+    TARGET = time(8, 38)
+
+    def test_every_row_disabled_is_blocked(self) -> None:
+        # 2026-12-25: the whole sheet disabled under a holiday closure.
+        slots = [GridSlot(time(8, m), "disabled") for m in range(0, 60, 8)]
+        slots += [GridSlot(time(9, m), "disabled") for m in range(4, 60, 8)]
+        assert window_blocked(slots, self.TARGET, 32)
+
+    def test_a_read_that_stops_short_of_the_window_end_is_not_blocked(self) -> None:
+        # The sheet lazy-loads: rows past 8:56 were never read, and could be empty.
+        slots = [GridSlot(time(8, m), "disabled") for m in range(0, 60, 8)]
+        assert not window_blocked(slots, self.TARGET, 32)
+
+    def test_one_empty_row_is_not_blocked(self) -> None:
+        slots = [
+            GridSlot(time(8, 0), "disabled"),
+            GridSlot(time(8, 38), "empty"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
+        assert not window_blocked(slots, self.TARGET, 32)
+
+    def test_one_reserved_row_means_a_race_happened(self) -> None:
+        slots = [
+            GridSlot(time(8, 30), "disabled"),
+            GridSlot(time(8, 46), "reserved"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
+        assert not window_blocked(slots, self.TARGET, 32)
+
+    def test_unrecognised_state_is_not_vouched_for(self) -> None:
+        slots = [
+            GridSlot(time(8, 30), "disabled"),
+            GridSlot(time(8, 46), "blocked"),
+            GridSlot(time(9, 12), "disabled"),
+        ]
+        assert not window_blocked(slots, self.TARGET, 32)
+
+    def test_rows_outside_the_window_do_not_count(self) -> None:
+        slots = [
+            GridSlot(time(7, 15), "empty"),
+            GridSlot(time(8, 38), "disabled"),
+            GridSlot(time(10, 0), "empty"),
+        ]
+        assert window_blocked(slots, self.TARGET, 32)
+
+    def test_an_event_whose_range_covers_the_window_is_blocked(self) -> None:
+        # The event row starts before the window but its range swallows it.
+        slots = [GridSlot(time(7, 30), "event", end=time(11, 0)), GridSlot(time(11, 8), "empty")]
+        assert window_blocked(slots, self.TARGET, 32)
+
+    def test_no_rows_in_the_window_is_not_blocked(self) -> None:
+        # Nothing to judge: an unread or missing window is not a closure.
+        assert not window_blocked([GridSlot(time(14, 0), "disabled")], self.TARGET, 32)
+        assert not window_blocked([], self.TARGET, 32)
 
 
 def test_imports_nothing_that_can_reserve() -> None:

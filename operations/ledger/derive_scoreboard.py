@@ -34,7 +34,11 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-OUTCOMES = ("exact", "fallback", "miss")
+OUTCOMES = ("exact", "fallback", "miss", "unavailable")
+# Outcomes with no reservation. `unavailable` (#572, from 2026-12-19) is a
+# request whose whole window the club blocked before it opened: no race was
+# run, so it is kept out of the booked rate's denominator.
+UNBOOKED = ("miss", "unavailable")
 WINDOW_DAYS = 28
 CT = ZoneInfo("America/Chicago")
 
@@ -135,12 +139,13 @@ def validate(row: Row) -> None:
             raise ValueError(f"{where}: member must be null until a salt exists")
         if r["outcome"] not in OUTCOMES:
             raise ValueError(f"{where}: outcome {r['outcome']!r} is not a schema value")
-        if (r["booked"] is None) != (r["outcome"] == "miss"):
+        if (r["booked"] is None) != (r["outcome"] in UNBOOKED):
             raise ValueError(f"{where}: booked and outcome disagree for {r['requested']}")
         if r["outcome"] == "exact" and r["booked"] != r["requested"]:
             raise ValueError(f"{where}: exact but booked {r['booked']} != {r['requested']}")
         rollup[r["outcome"]] += 1
-    if rollup != row["outcome"]:
+    # Rows written before `unavailable` existed carry three keys, not four.
+    if rollup != {**dict.fromkeys(OUTCOMES, 0), **row["outcome"]}:
         raise ValueError(f"{where}: outcome {row['outcome']} != rollup {rollup}")
 
 
@@ -230,6 +235,7 @@ def split(rows: list[Row]) -> Row:
         "mornings": len(raced),
         "booked": exact + fallback,
         "miss": sum(r["outcome"]["miss"] for r in raced),
+        "unavailable": sum(r["outcome"].get("unavailable", 0) for r in raced),
         "exact": exact,
         "fallback": fallback,
     }
@@ -477,6 +483,7 @@ def ledger_row(board: Row, published: str) -> Row:
             "fallback": part["fallback"],
             "booked": part["booked"],
             "miss": part["miss"],
+            "unavailable": part["unavailable"],
         }
 
     return {

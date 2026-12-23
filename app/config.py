@@ -462,32 +462,37 @@ class Settings(BaseSettings):
     # walden_burst_end_after_aim_ms after it. With the defaults and a +1005 aim,
     # in ms past 06:30:00:
     #
-    #   745, 755, ... 1015      every 10ms  28 members
+    #   705, 755, ... 1055      every 50ms  8 members
     #
-    # The dense part is as wide as the whole span (+-260ms), so the sparse
-    # spacing never applies and the plan is one even grid. The aim is on it
-    # (+1005); the grid reaches +1015 because the span below the aim is 260ms
-    # and the span above it is 10ms.
+    # The dense part is as wide as the whole span (+-300ms, clipped at +50 by
+    # the end), so the sparse spacing never applies and the plan is one even
+    # grid. The aim is on it (+1005), which is why the grid sits on 05 and 55.
     #
-    # Why this shape, since 2026-10-17. This is a measuring plan: the aim is to
-    # find where the gate opens and how much it moves, so that the burst can
-    # later be made smaller. Twelve won races on seven mornings put
-    # the gate anywhere from about +815 to +1010, and three Friday wins came on
-    # the very first ask (+815), so the gate on those mornings is only known to
-    # be at or before it. An even 10ms grid gives every morning a bracket of the
-    # same width wherever the gate falls. The floor, +745, sits 70ms under the
-    # lowest first ask, so a refusal precedes every gate seen so far; the top,
-    # +1015, covers the latest bracket (+1005, +1010]. The old +1055..+1175 tail
-    # never won in twelve races. Finer than 10ms is not worth a member: the
-    # clock offset behind each morning's lead is measured to about +-20ms.
+    # Why this shape, since 2.2.0. Established, from 47 burst slots between
+    # 2026-09-27 and 2026-12-11: a 28-member burst raised the club's round trip
+    # from about 0.6s to about 4s and its answers stopped coming back in send
+    # order (rank correlation about 0.6 -> 0.25). The measured gate moved with
+    # the burst: median first grant +856 under +815..+1175, +786 under
+    # +745..+1015, a 70ms move for a 70ms move. Half of the refusals of asks
+    # sent before the winner were answered after the winner's grant, so they
+    # may have been "taken by us", not "closed". Hypothesis: the club judges an
+    # ask when it processes it, not when it arrives, and our own burst is the
+    # queue. This plan is the test of that: 8 asks should leave the club near
+    # its unloaded round trip, and then the last refusal before the first grant
+    # is a bracket that can be believed. It costs resolution - a grant can land
+    # up to 50ms after the gate instead of 10ms - which matters only against a
+    # rival faster than that; none has been established.
+    #
     # Every member asks for the target, and the serial fallback walk runs after
     # the burst as before. See operations/design-gate-burst.md. The previous
-    # shape (815..975 every 20ms, 975..1035 every 5ms, 1055..1175 every 20ms)
-    # was start 190, end 180, dense half-width 30, dense 5ms, sparse 20ms.
-    walden_burst_start_before_aim_ms: int = 260
-    walden_burst_end_after_aim_ms: int = 10
-    walden_burst_dense_half_width_ms: int = 260
-    walden_burst_dense_spacing_ms: int = 10
+    # shapes: +745..+1015 every 10ms (28, 2026-10-17 to 2.1.1) was start 260,
+    # end 10, dense half-width 260, dense 10ms; +815..+1175 (28, 2026-09-27 to
+    # 2026-10-16) was start 190, end 180, dense half-width 30, dense 5ms, sparse
+    # 20ms.
+    walden_burst_start_before_aim_ms: int = 300
+    walden_burst_end_after_aim_ms: int = 50
+    walden_burst_dense_half_width_ms: int = 300
+    walden_burst_dense_spacing_ms: int = 50
     walden_burst_sparse_spacing_ms: int = 20
 
     # An explicit burst plan as comma-separated ms around the aim (negative is

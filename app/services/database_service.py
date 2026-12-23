@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from app.models.database import (
     AsyncSessionLocal,
     BookingRecord,
+    EarlyWarningRecord,
     SessionRecord,
     TeeSheetGridRecord,
     engine,
@@ -518,6 +519,40 @@ class DatabaseService:
                 slots=slots_from_json(record.slots_json),  # type: ignore[arg-type]
                 captured_at=record.captured_at,  # type: ignore[arg-type]
             )
+
+    async def get_upcoming_bookings(self, after: date) -> list[TeeTimeBooking]:
+        """Bookings for a date after ``after`` that have not raced yet (#572).
+
+        Pending or scheduled only: an in-progress row is racing now, and a
+        finished one has nothing left to warn about.
+        """
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                select(BookingRecord).where(
+                    BookingRecord.requested_date > after,
+                    BookingRecord.status.in_([BookingStatus.PENDING, BookingStatus.SCHEDULED]),
+                )
+            )
+            return [self._record_to_booking(r) for r in result.scalars().all()]
+
+    async def has_early_warning(self, booking_id: str, kind: str) -> bool:
+        """Whether ``kind`` has already warned about this booking (#572)."""
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                select(EarlyWarningRecord.id)
+                .where(
+                    EarlyWarningRecord.booking_id == booking_id,
+                    EarlyWarningRecord.kind == kind,
+                )
+                .limit(1)
+            )
+            return result.scalar_one_or_none() is not None
+
+    async def record_early_warning(self, booking_id: str, kind: str, detail: str) -> None:
+        """Record that ``kind`` warned about this booking, so it is not sent twice."""
+        async with AsyncSessionLocal() as db:
+            db.add(EarlyWarningRecord(booking_id=booking_id, kind=kind, detail=detail))
+            await db.commit()
 
 
 database_service = DatabaseService()

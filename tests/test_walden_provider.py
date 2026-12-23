@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from datetime import date, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +22,7 @@ from selenium.common.exceptions import ElementNotInteractableException, WebDrive
 from selenium.webdriver.common.by import By
 
 from app.config import settings
+from app.providers import walden_provider as walden_provider_module
 from app.providers.base import BookingResult
 from app.providers.walden_dom_schema import DOM
 from app.providers.walden_http import DirectHttpError
@@ -1829,6 +1830,35 @@ class TestFindTargetSlotJS:
 
         assert [(c["hours"], c["minutes"]) for c in ranked] == [(8, 42), (8, 50)]
 
+    def test_a_scan_with_an_unread_time_is_not_closure_evidence(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """Issue #572: a Northgate row whose time was unreadable was never classified."""
+        mock_driver = MagicMock()
+        mock_driver.execute_script.return_value = {
+            "candidates": [],
+            "rejected": {"unparsed": 1},
+            "windowStates": {"disabled": 8},
+            "windowCovered": True,
+        }
+
+        provider._rank_candidate_slots_js(mock_driver, time(8, 38), 4, 32, 8)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 10**15) is None
+
+    def test_a_covered_blocked_scan_is_closure_evidence(self, provider: WaldenGolfProvider) -> None:
+        mock_driver = MagicMock()
+        mock_driver.execute_script.return_value = {
+            "candidates": [],
+            "rejected": {},
+            "windowStates": {"disabled": 8},
+            "windowCovered": True,
+        }
+
+        provider._rank_candidate_slots_js(mock_driver, time(8, 38), 4, 32, 8)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 10**15) == {"disabled": 8}
+
     def test_ranking_is_empty_when_no_slots(self, provider: WaldenGolfProvider) -> None:
         """A driver that returns nothing yields no candidates, not a None to unpack."""
         mock_driver = MagicMock()
@@ -1872,12 +1902,13 @@ class TestFindTargetSlotJS:
 
 
 _DOM_SHIM = """
-function slot(timeText, available, course) {
+function slot(timeText, available, course, rowClass) {
   return {
     innerHTML: '<a id="f:teeTimeCourses:' + course + ':teeTimeSlots:1:slotTee:0:reserve_button">',
     textContent: timeText,
     querySelector: function (sel) {
       if (sel === 'label') return {textContent: timeText};
+      if (sel.indexOf('slotTeeDIV') !== -1) return rowClass ? {className: rowClass} : null;
       if (sel.indexOf('reserve_button') !== -1) return {id: 'reserve_' + timeText};
       return null;
     },
@@ -1888,7 +1919,7 @@ function slot(timeText, available, course) {
     }
   };
 }
-var rows = ROWS.map(function (r) { return slot(r[0], r[1], r[2] || '0'); });
+var rows = ROWS.map(function (r) { return slot(r[0], r[1], r[2] || '0', r[3]); });
 global.document = {querySelectorAll: function () { return rows; }};
 var run = new Function(SCRIPT);
 var out = run.apply(null, ARGS);
@@ -1914,12 +1945,14 @@ class TestSlotFinderScript:
         players: int = 4,
         window: int = 32,
         interval: int = 8,
+        row_classes: list[str] | None = None,
     ) -> dict[str, Any]:
         from app.providers.walden_provider import _SLOT_FINDER_JS
 
+        classes = row_classes or [""] * len(rows)
         program = (
             f"const SCRIPT = {json.dumps(_SLOT_FINDER_JS)};\n"
-            f"const ROWS = {json.dumps([[t, n] for t, n in rows])};\n"
+            f"const ROWS = {json.dumps([[t, n, '0', c] for (t, n), c in zip(rows, classes, strict=True)])};\n"
             f"const ARGS = {json.dumps([target.hour, target.minute, players, window, interval, [], '0', 4])};\n"
             + _DOM_SHIM
         )
@@ -1988,6 +2021,194 @@ class TestSlotFinderScript:
         assert self._times(out) == ["08:02"]
         assert not out["candidates"][0]["aligned"]
         assert sum(out["rejected"].values()) == 0
+
+    def test_window_rows_are_tallied_by_state(self) -> None:
+        """Issue #572: the scan says what the window's rows were, not just what survived."""
+        rows = [("7:00 AM", 0), ("8:30 AM", 0), ("8:38 AM", 0), ("8:46 AM", 4), ("8:54 AM", 0)]
+        classes = [
+            "slotTeeDIV ui-state-disabled",  # outside the window: not tallied
+            "slotTeeDIV  ui-state-disabled",
+            "slotTeeDIV\nui-state-disabled",
+            "slotTeeDIV Empty",
+            "slotTeeDIV Reserved",
+        ]
+
+        out = self._scan(rows, time(8, 38), row_classes=classes)
+
+        assert out["windowStates"] == {"disabled": 2, "empty": 1, "reserved": 1}
+
+    def test_a_merged_event_row_covering_the_window_is_tallied(self) -> None:
+        """A row starting before the window still counts if its range covers it.
+
+        Matches walden_sheet_grid.rows_in_window, so the racer and the early
+        warning judge the same sheet the same way.
+        """
+        rows = [("08:26 AM-10:42 AM", 0), ("07:00 AM-07:30 AM", 0)]
+        classes = ["slotTeeDIV Event", "slotTeeDIV Event"]
+
+        out = self._scan(rows, time(9, 0), window=30, row_classes=classes)
+
+        assert out["windowStates"] == {"event": 1}
+        assert out["rejected"]["window"] == 2
+
+    def test_a_row_with_no_state_div_is_unread_not_disabled(self) -> None:
+        """A markup change must not read as a closure."""
+        out = self._scan([("8:38 AM", 0)], time(8, 38))
+
+        assert out["windowStates"] == {"unread": 1}
+
+    def test_rows_loaded_through_the_window_end_cover_it(self) -> None:
+        """The datascroller lazy-loads: the verdict needs the window's end loaded."""
+        rows = [("8:30 AM", 0), ("9:10 AM", 0), ("9:18 AM", 0)]
+
+        assert self._scan(rows, time(8, 38))["windowCovered"] is True
+
+    def test_rows_that_stop_short_of_the_window_end_do_not_cover_it(self) -> None:
+        """A disabled prefix with the rest unloaded is not a closed window."""
+        rows = [("8:06 AM", 0), ("8:14 AM", 0), ("8:22 AM", 0)]
+
+        assert self._scan(rows, time(8, 38))["windowCovered"] is False
+
+    def test_a_merged_row_covers_the_window_by_its_end(self) -> None:
+        rows = [("08:26 AM-10:42 AM", 0)]
+
+        assert self._scan(rows, time(9, 0), window=30)["windowCovered"] is True
+
+
+class TestIsWindowOpeningRace:
+    """Issue #572: the verdict is only for the race that opens the date."""
+
+    def test_the_0630_race_seven_days_out_is_the_opening(self) -> None:
+        assert walden_provider_module._is_window_opening_race(
+            date(2026, 12, 25), datetime(2026, 12, 18, 6, 30)
+        )
+
+    def test_an_adhoc_run_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(
+            date(2026, 12, 22), datetime(2026, 12, 18, 14, 1, 30)
+        )
+
+    def test_a_0630_run_for_another_date_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(
+            date(2026, 12, 24), datetime(2026, 12, 18, 6, 30)
+        )
+
+    def test_no_execute_at_is_not(self) -> None:
+        assert not walden_provider_module._is_window_opening_race(date(2026, 12, 25), None)
+
+
+class TestClosureCutoff:
+    """The cutoff is the stated opening, even when staging runs past it."""
+
+    def test_the_cutoff_is_the_stated_opening_whatever_the_clock_says(self) -> None:
+        """No clock read: a pause between two reads cannot move it past 06:30."""
+        opening_ms = int(datetime(2026, 12, 18, 12, 30, tzinfo=UTC).timestamp() * 1000)
+        with (
+            patch.object(
+                walden_provider_module.CTDateTime,
+                "now",
+                side_effect=AssertionError("the cutoff must not read the clock"),
+            ),
+            patch.object(
+                walden_provider_module.time_module,
+                "time",
+                side_effect=AssertionError("the cutoff must not read the clock"),
+            ),
+        ):
+            cutoff = walden_provider_module._closure_cutoff_ms(
+                date(2026, 12, 25), datetime(2026, 12, 18, 6, 30)
+            )
+        # 06:30 CST is 12:30 UTC.
+        assert cutoff == opening_ms
+
+    def test_not_the_opening_race_has_no_cutoff(self) -> None:
+        assert (
+            walden_provider_module._closure_cutoff_ms(
+                date(2026, 12, 22), datetime(2026, 12, 18, 14, 1, 30)
+            )
+            is None
+        )
+
+
+class TestClubBlockedBeforeWindow:
+    """Issue #572: only scans before the opening can tell a closure from a loss."""
+
+    TARGET = time(8, 38)
+
+    def _scan_at(
+        self,
+        provider: WaldenGolfProvider,
+        ms: int,
+        states: dict[str, int],
+        *,
+        covered: bool = True,
+    ) -> None:
+        with patch("app.providers.walden_provider.time_module.time", return_value=ms / 1000):
+            provider._note_window_states(self.TARGET, 32, states, covered=covered)
+
+    def test_all_disabled_before_the_opening_is_blocked(self, provider: WaldenGolfProvider) -> None:
+        self._scan_at(provider, 1_000, {"disabled": 9})
+        self._scan_at(provider, 3_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) == {"disabled": 9}
+
+    def test_disabled_only_after_the_opening_is_a_lost_race(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """2026-12-11: rows flip Empty to disabled on the grants."""
+        self._scan_at(provider, 1_000, {"empty": 9})
+        self._scan_at(provider, 3_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_one_open_row_before_the_opening_is_not_blocked(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        self._scan_at(provider, 500, {"disabled": 9})
+        self._scan_at(provider, 1_000, {"disabled": 8, "empty": 1})
+        self._scan_at(provider, 1_500, {"empty": 9})  # the first open scan is the one kept
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_open_row_after_the_opening_vetoes_the_verdict(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """A row seen empty or reserved at any time shows the window was bookable."""
+        self._scan_at(provider, 1_000, {"disabled": 9})
+        self._scan_at(provider, 3_000, {"disabled": 8, "reserved": 1})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_unread_row_is_not_vouched_for(self, provider: WaldenGolfProvider) -> None:
+        self._scan_at(provider, 1_000, {"disabled": 8, "unread": 1})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_empty_scan_is_ignored(self, provider: WaldenGolfProvider) -> None:
+        """A sheet that has not rendered yet says nothing either way."""
+        self._scan_at(provider, 500, {})
+        self._scan_at(provider, 1_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) == {"disabled": 9}
+
+    def test_no_scan_is_not_blocked(self, provider: WaldenGolfProvider) -> None:
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_a_partly_loaded_window_is_not_evidence_of_a_closure(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """An unloaded row past the disabled ones could be empty."""
+        self._scan_at(provider, 1_000, {"disabled": 3}, covered=False)
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
+
+    def test_an_open_row_counts_even_in_a_partly_loaded_window(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        self._scan_at(provider, 500, {"empty": 1}, covered=False)
+        self._scan_at(provider, 1_000, {"disabled": 9})
+
+        assert provider._club_blocked_before_window(self.TARGET, 32, 2_000) is None
 
 
 class TestPreWindowSheetCapture:
@@ -2085,6 +2306,17 @@ class TestPreWindowSheetCapture:
         provider._book_multiple_tee_times_sync(date(2026, 8, 16), [], None)
 
         assert provider._pre_window_sheet is None
+
+    def test_a_new_batch_drops_the_previous_closure_evidence(
+        self, provider: WaldenGolfProvider
+    ) -> None:
+        """Issue #572: an earlier date's blocked scan is not this date's evidence."""
+        with patch("app.providers.walden_provider.time_module.time", return_value=1.0):
+            provider._note_window_states(time(8, 38), 32, {"disabled": 9}, covered=True)
+
+        provider._book_multiple_tee_times_sync(date(2026, 8, 16), [], None)
+
+        assert provider._club_blocked_before_window(time(8, 38), 32, 2_000) is None
 
     def test_no_sheet_says_so_rather_than_going_quiet(
         self, provider: WaldenGolfProvider, caplog: pytest.LogCaptureFixture
@@ -2391,6 +2623,93 @@ class TestFindAndBookFastJS:
 
         assert result.success is False
         assert "No time slots" in result.error_message
+
+    def test_a_window_blocked_before_it_opened_is_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Issue #572: no slot, and the club had blocked the window - not a miss."""
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(
+            provider,
+            "_build_unavailability_detail",
+            MagicMock(
+                return_value="Nearby tee times are unavailable: Closed (cannot be reserved)."
+            ),
+        )
+        monkeypatch.setattr(provider, "_flush_pre_window_sheet", MagicMock())
+        monkeypatch.setattr(
+            provider, "_club_blocked_before_window", MagicMock(return_value={"disabled": 9})
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+            window_timestamp_ms=9_000,
+            closure_cutoff_ms=2_000,
+        )
+
+        assert result.success is False
+        assert result.unavailable is True
+        assert "not a lost race" in (result.error_message or "")
+        assert (result.error_message or "").endswith("Closed (cannot be reserved).")
+        # The cutoff is the unclamped opening, not window_timestamp_ms, which
+        # is clamped to "now" when staging runs late.
+        provider._club_blocked_before_window.assert_called_once_with(time(8, 38), 32, 2_000)
+
+    def test_an_adhoc_timed_attempt_is_never_called_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An ad-hoc run is timed too, but its date's window opened days ago.
+
+        Its pre-locate scan sees rivals' reservations as ``disabled``, so a
+        full sheet would read as a closure. Only the 06:30 race may classify.
+        """
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_build_unavailability_detail", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_flush_pre_window_sheet", MagicMock())
+        provider._window_scans[(time(8, 38), 32)] = walden_provider_module._WindowScans(
+            first_blocked_ms=1, blocked_states={"disabled": 9}
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+            execute_at_timestamp_ms=2_000,
+            window_timestamp_ms=2_000,
+        )
+
+        assert result.unavailable is False
+        assert "not a lost race" not in (result.error_message or "")
+
+    def test_an_untimed_attempt_is_never_called_unavailable(
+        self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no window to compare against, disabled rows may be rivals' bookings."""
+        monkeypatch.setattr(provider, "_find_target_slot_js", MagicMock(return_value=None))
+        monkeypatch.setattr(provider, "_build_unavailability_detail", MagicMock(return_value=None))
+        provider._window_scans[(time(8, 38), 32)] = walden_provider_module._WindowScans(
+            first_blocked_ms=1, blocked_states={"disabled": 9}
+        )
+
+        result = provider._find_and_book_time_slot_sync(
+            MagicMock(),
+            target_time=time(8, 38),
+            num_players=4,
+            fallback_window_minutes=32,
+            skip_scroll=True,
+            use_fast_js=True,
+        )
+
+        assert result.success is False
+        assert result.unavailable is False
 
     def test_fast_js_returns_failure_when_slot_blocked(
         self, provider: WaldenGolfProvider, monkeypatch: pytest.MonkeyPatch

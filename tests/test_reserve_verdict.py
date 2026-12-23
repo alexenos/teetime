@@ -189,12 +189,13 @@ class TestSweepLadder:
         offsets = config.walden_burst_offsets_ms()
         aim_ms = config.walden_window_opens_offset_ms + config.walden_reserve_aim_margin_ms
         plan = [aim_ms + offset for offset in offsets]
-        # The plan as it has been since 2026-10-17, in ms past 06:30:00: one
-        # even grid every 10ms from +745 to +1015. It was 815..975 every 20ms,
-        # 975..1035 every 5ms and 1055..1175 every 20ms from 2026-09-25 to
-        # 2026-10-16. The grid is laid on the aim, so +1005 is one of the members.
-        assert plan == list(range(745, 1016, 10))
-        assert len(plan) == 28
+        # The plan since 2.2.0, in ms past 06:30:00: one even grid every 50ms
+        # from +705 to +1055. It was every 10ms from +745 to +1015 (28 members)
+        # from 2026-10-17, and 815..975 every 20ms, 975..1035 every 5ms and
+        # 1055..1175 every 20ms from 2026-09-25 to 2026-10-16. The grid is laid
+        # on the aim, so +1005 is one of the members.
+        assert plan == list(range(705, 1056, 50))
+        assert len(plan) == 8
         assert aim_ms in plan
         # Every weekday the same: nothing in the plan knows what day it is.
         # Target-only by default (see operations/race-reports/2026-09-04-evening.md):
@@ -218,9 +219,9 @@ class TestSweepLadder:
         plan = [aim_ms + offset for offset in config.walden_burst_offsets_ms()]
 
         assert aim_ms == 975
-        assert plan[0] == 715
-        assert plan[-1] == 985
-        assert plan == list(range(715, 986, 10))
+        assert plan[0] == 675
+        assert plan[-1] == 1025
+        assert plan == list(range(675, 1026, 50))
 
     def test_burst_target_only_stays_coupled_to_a_longer_offset_list(
         self, monkeypatch: pytest.MonkeyPatch
@@ -270,7 +271,7 @@ class TestSweepLadder:
     def test_an_empty_override_means_the_shape(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Only a non-blank override replaces the shape; whitespace does not."""
         monkeypatch.setenv("WALDEN_RESERVE_BURST_OFFSETS_MS", "   ")
-        assert len(Settings(_env_file=None).walden_burst_offsets_ms()) == 28
+        assert len(Settings(_env_file=None).walden_burst_offsets_ms()) == 8
 
 
 class TestBurstPlanShape:
