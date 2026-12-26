@@ -36,6 +36,7 @@ from app.services.database_service import database_service
 from app.services.gemini_service import gemini_service
 from app.services.help_text import help_message
 from app.services.proxy_booking import is_proxy_admin, split_proxy_target, strip_leading_for
+from app.services.racer_launcher import start_adhoc_execution
 from app.services.slot_agreement import SLOT_CHOICE_ABORTS, SlotCheck
 from app.services.sms_service import sms_service
 from app.utils.timezone import CTDateTime
@@ -50,6 +51,18 @@ INTERRUPTED_ERROR_MESSAGE = (
     "restarted mid-attempt). The reservation may or may not have gone through - "
     "please check the club website before rebooking."
 )
+
+# Recorded and sent when no racer task could be started for an already-open
+# booking (issue #557). Nothing was attempted, so nothing was reserved; the
+# technical reason is in the ADHOC_RACER log line, not in the member's message.
+ADHOC_START_FAILED = (
+    "The booking could not be started, so nothing was reserved. "
+    "Please try again in a few minutes."
+)
+
+# Sent instead when that failure could not be recorded: the row is still
+# IN_PROGRESS, so a racer task that did start could still book it.
+ADHOC_START_UNKNOWN = "I couldn't confirm that the booking attempt started."
 
 # The longest failure reason worth sending a member, and the markers that a
 # driver exception rather than the club is talking.
@@ -312,10 +325,6 @@ class BookingService:
         # requester from their own credentials - see _provider_for and the two
         # setters below.
         self._reservation_provider_factory: Callable[[str, str], ReservationProvider] | None = None
-        # Strong references to in-flight background booking tasks. asyncio only
-        # holds weak references to tasks, so without this a booking run could be
-        # garbage collected mid-attempt.
-        self._background_tasks: set[asyncio.Task[None]] = set()
         # One browser at a time, per process. Cloud Run gives this container
         # 2Gi against a headless Chrome that peaks near 1Gi on a loaded tee
         # sheet (see cloud_run_memory), so a second concurrent session is
@@ -1706,18 +1715,19 @@ class BookingService:
         self._clear_pending_proxy_target(session)
         session.state = ConversationState.IDLE
 
-        # Bookings whose window is already open run as ONE batch: a single
-        # driver, a single login, attempts made in sequence. Letting
-        # create_booking spawn its own task per booking put two headless Chromes
-        # on the club's login form ~80ms apart; the portal accepted one and left
-        # the other sitting on the login page, failing that booking outright.
-        immediate_booking_ids = [
-            booking.id
+        # Bookings whose window is already open run as ONE batch in ONE racer
+        # task: a single driver, a single login, attempts made in sequence.
+        # Letting create_booking start its own attempt per booking put two
+        # headless Chromes on the club's login form ~80ms apart; the portal
+        # accepted one and left the other sitting on the login page, failing
+        # that booking outright.
+        immediate_bookings_to_start = [
+            booking
             for booking in successful_bookings
             if booking.status != BookingStatus.SCHEDULED and booking.id is not None
         ]
-        if immediate_booking_ids:
-            self._spawn_bookings_batch_execution(immediate_booking_ids)
+        if immediate_bookings_to_start:
+            await self._start_adhoc_bookings(immediate_bookings_to_start)
 
         response_parts = []
 
@@ -2471,14 +2481,11 @@ class BookingService:
             booking_id_opt: str | None = created_booking.id
             if booking_id_opt is not None:
                 # The booking window is already open, so this runs now rather
-                # than waiting for the scheduler. Run it as a background task
-                # instead of awaiting it: a booking attempt drives Selenium for
-                # a minute or more, and the caller (the Discord gateway) cannot
-                # send its reply until this returns. Awaiting it here means any
-                # crash during the attempt takes the user's reply down with it,
-                # leaving them with silence. The caller now acknowledges
-                # immediately and the batch reports the real outcome when it
-                # lands.
+                # than waiting for the scheduler - in a racer job task of its
+                # own, not in this service (issue #557). Starting the task takes
+                # a second; the attempt itself drives Selenium for a minute or
+                # more in the task's container, which reports the outcome when
+                # it lands. The caller acknowledges immediately.
                 #
                 # As a batch of one, deliberately. The 6:30 race is itself a
                 # batch of one, and every race behaviour - fallback ranking, the
@@ -2495,33 +2502,57 @@ class BookingService:
                 created_booking.status = BookingStatus.IN_PROGRESS
                 await database_service.update_booking(created_booking)
                 if not defer_execution:
-                    self._spawn_bookings_batch_execution([booking_id_opt])
+                    await self._start_adhoc_bookings([created_booking])
 
         return created_booking
 
-    def _spawn_bookings_batch_execution(self, booking_ids: list[str]) -> None:
-        """Run several already-open bookings as one tracked background task."""
-        task = asyncio.create_task(
-            self._execute_bookings_batch_in_background(booking_ids),
-            name=f"execute-bookings-batch-{len(booking_ids)}-from-{booking_ids[0]}",
-        )
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
+    async def _start_adhoc_bookings(self, bookings: list[TeeTimeBooking]) -> None:
+        """Start one racer task for already-open bookings, or fail them now.
 
-    async def _execute_bookings_batch_in_background(self, booking_ids: list[str]) -> None:
-        """Attempt a set of bookings in one session, ensuring failures are logged.
-
-        The work itself reports its own outcomes; this wrapper only stops an
-        exception from escaping into an unretrieved task result, where it would
-        vanish silently.
+        The bookings are already IN_PROGRESS. If no racer execution can be
+        started, nothing will ever attempt them, so each is recorded FAILED and
+        its member told at once rather than left waiting on a result that never
+        comes (theme 1: never lose a booking silently). The in-memory status is
+        updated too, so the caller's acknowledgement says the booking failed
+        instead of "On it".
         """
+        booking_ids = [booking.id for booking in bookings if booking.id is not None]
         try:
-            await self._run_bookings_batch(booking_ids)
+            await start_adhoc_execution(booking_ids)
         except Exception:
-            logger.exception("Background batch booking execution failed for %s", booking_ids)
+            logger.exception("ADHOC_RACER: could not start a racer execution for %s", booking_ids)
+            failed = BookingResult(
+                success=False, error_message=ADHOC_START_FAILED, verified_not_reserved=True
+            )
+            for booking in bookings:
+                # Recorded first, and not through the notification: its
+                # read-failure fallback reports without writing, and a delivered
+                # message is no evidence the row changed. The racer task skips
+                # a row that is no longer IN_PROGRESS.
+                booking.status = BookingStatus.FAILED
+                booking.error_message = ADHOC_START_FAILED
+                try:
+                    await database_service.update_booking(booking)
+                except Exception:
+                    # The row is still IN_PROGRESS, so a racer task that did
+                    # start (a lost reply) would book it: "nothing was
+                    # reserved" would then be untrue. Say it is unknown.
+                    logger.exception(
+                        "ADHOC_RACER: could not record booking %s as failed", booking.id
+                    )
+                    await self._notify_with_retry(
+                        partial(self._send_outcome_unknown, booking, ADHOC_START_UNKNOWN),
+                        booking.id,
+                        "an unconfirmed start",
+                    )
+                    continue
+                await self._try_notify_booking_result(booking, failed)
 
-    async def _run_bookings_batch(self, booking_ids: list[str]) -> None:
+    async def run_adhoc_bookings(self, booking_ids: list[str]) -> None:
         """Book a set of tee times in one session and report each outcome.
+
+        Run by a racer task started for these bookings (``app/racer/run.py``,
+        issue #557), never by the service itself.
 
         execute_bookings_batch deliberately leaves notification to its caller,
         so this reports every booking itself. Each of these bookings has already
@@ -2848,36 +2879,6 @@ class BookingService:
             current,
             BookingResult(success=False, error_message=current.error_message or error),
         )
-
-    async def wait_for_background_bookings(self, timeout: float | None = None) -> None:
-        """Wait for all in-flight background booking attempts to finish.
-
-        Used by shutdown and by tests, which need the attempt to complete before
-        asserting on its result.
-
-        Args:
-            timeout: Seconds to wait before cancelling whatever is still
-                running. A booking attempt drives Selenium and can hang, so
-                shutdown passes a bound to keep one stuck attempt from blocking
-                gateway and provider cleanup. None waits indefinitely.
-        """
-        while self._background_tasks:
-            pending = tuple(self._background_tasks)
-            if timeout is None:
-                await asyncio.gather(*pending, return_exceptions=True)
-                continue
-
-            _, still_running = await asyncio.wait(pending, timeout=timeout)
-            if still_running:
-                logger.warning(
-                    "Cancelling %d booking attempt(s) still running after %ss",
-                    len(still_running),
-                    timeout,
-                )
-                for task in still_running:
-                    task.cancel()
-                await asyncio.gather(*still_running, return_exceptions=True)
-            return
 
     async def get_booking(self, booking_id: str) -> TeeTimeBooking | None:
         """

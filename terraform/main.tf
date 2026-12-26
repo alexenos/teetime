@@ -350,6 +350,16 @@ resource "google_cloud_run_v2_service" "teetime" {
         }
       }
 
+      # The racer job an ad-hoc booking is started in (issue #557,
+      # app/services/racer_launcher.py). Built from its parts rather than read
+      # from google_cloud_run_v2_job.racer, so the service does not depend on
+      # the job resource. The permission to start it is racer_adhoc_launcher in
+      # racer.tf.
+      env {
+        name  = "RACER_JOB"
+        value = "projects/${var.project_id}/locations/${var.region}/jobs/${local.racer_job_name}"
+      }
+
       env {
         name  = "SCHEDULER_SERVICE_ACCOUNT"
         value = google_service_account.scheduler.email
