@@ -12,15 +12,15 @@ your Walden login once. You type it into the bot's own form, never into a chat
 message, and the bot doesn't show it back to anyone. The
 [Privacy Policy](/teetime/privacy/) says how it is stored and who could read it.
 
-You need about ten minutes, your phone, and your Walden member number and
-password.
+**Prerequisites**: You need about ten minutes, your phone, and your Walden **member number** and
+**password**.
 
 ## 1. Get Telegram
 
 Install **Telegram** from the App Store or Google Play, open it, and sign up with
 your phone number.
 
-To keep your phone number private from other group members, go to
+To keep your phone number as private as possible, go to
 **Settings → Privacy and Security → Phone Number** and set **Who can see my phone
 number** to **Nobody**.
 
@@ -65,16 +65,14 @@ is the only place it goes.
 
 ## 5. Book a tee time
 
-In your private chat with the bot, just say what you want:
+In your private chat with the bot or in the group chat, just say what you want:
 
 - `Book Saturday 8am for 4 players`
 - `Book 9/20 at 12p for 2`
 
-If that exact time isn't on the tee sheet, the bot offers the nearest real ones.
-Then it repeats the details and asks you to confirm. **Reply `yes`, or nothing is
-booked.** At 6:30am on the day reservations open, it races for your time and
-tells you what it got. If reservations for that day are already open, it books
-straight away instead.
+**Reply `yes`, or nothing is booked.**
+
+Confirm the date and time! If that exact time isn't on the tee sheet, the bot offers the nearest real ones. At 6:30am on the day reservations open, it races for your time and tells you what it got. If reservations for that day are already open, it books straight away instead.
 
 You can hold one tee time per day. If you ask for a second on the same day, the
 bot asks whether to replace the first.
