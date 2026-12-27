@@ -17,8 +17,9 @@ message, and the bot doesn't show it back to anyone. The
 
 ## 1. Get Telegram
 
-Install **Telegram** from the App Store or Google Play, open it, and sign up with
-your phone number.
+Install **Telegram** from the [App Store](https://telegram.org/dl/ios) (iPhone or
+iPad) or [Google Play](https://telegram.org/dl/android) (Android), open it, and
+sign up with your phone number.
 
 To keep your phone number as private as possible, go to
 **Settings → Privacy and Security → Phone Number** and set **Who can see my phone
