@@ -31,8 +31,8 @@ The group is private, so you can't find it by searching Telegram. You need an
 invite link, and it isn't posted on this page.
 
 - **Already have one?** It starts with `https://t.me/`. Go to step 3.
-- **Don't have one?** Ask the person who told you about the bot. Tell them the
-  name you use on Telegram, so your request is recognised when it arrives.
+- **Don't have one?** Message Dax on Telegram at
+  [@daxgarner](https://t.me/daxgarner) and say who told you about the bot.
 
 Please don't pass the link on. If someone else wants to join, have them ask too.
 
@@ -45,14 +45,25 @@ Please don't pass the link on. If someone else wants to join, have them ask too.
 
 When you're in, the bot posts a welcome message in the group with a link.
 
+![The bot's welcome message in the group, with a link to a private chat](/teetime/assets/join/1-welcome.svg)
+
 ## 4. Connect your Walden account
 
 1. Tap the link in the welcome message. It opens a private chat with the bot.
    Tap **Start**.
+
+   ![The private chat with the bot, with the Start button at the bottom](/teetime/assets/join/2-start.svg)
+
 2. The bot replies with a **Connect Walden account** button. Tap it.
+
+   ![The bot's reply with the Connect Walden account button](/teetime/assets/join/3-connect-button.svg)
+
 3. A form opens inside Telegram. Read it, enter your **Walden member number** and
    **password**, tick the box, and tap **Connect**. Your phone's password manager
    can fill these in.
+
+   ![The form: member number, password, the agreement box and the Connect button](/teetime/assets/join/4-form.svg)
+
 4. The bot checks your login with Walden, which takes a few seconds:
    - **"Connected"**: you're done.
    - **"Walden didn't accept that login"**: check it on the Walden website, then
@@ -102,6 +113,6 @@ you need to.
 
 ## Questions
 
-Ask the person who invited you. How your information is handled is in the
-[Privacy Policy](/teetime/privacy/), and the rules are in the
-[Terms](/teetime/terms/).
+Message Dax on Telegram at [@daxgarner](https://t.me/daxgarner). How your
+information is handled is in the [Privacy Policy](/teetime/privacy/), and the
+rules are in the [Terms](/teetime/terms/).
