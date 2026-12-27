@@ -1,17 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="330" viewBox="0 0 360 330" role="img" aria-label="The private chat with the bot, with the Start button at the bottom">
-<rect x="0.5" y="0.5" width="359" height="329" rx="18" fill="#eef1f4" stroke="#c9d1d9"/>
-<rect x="0.5" y="0.5" width="359" height="56" rx="18" fill="#ffffff" stroke="#c9d1d9"/>
-<rect x="1" y="38" width="358" height="18" fill="#ffffff"/>
-<line x1="0" y1="56" x2="360" y2="56" stroke="#c9d1d9"/>
-<circle cx="34" cy="28" r="15" fill="#8aa4bf"/>
-<text x="58" y="25" font-size="15" fill="#1f2328" font-weight="600" text-anchor="start" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">NorthgateTeetimebot</text>
-<text x="58" y="43" font-size="12" fill="#6e7781" font-weight="normal" text-anchor="start" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">bot</text>
-<text x="180.0" y="150" font-size="13" fill="#6e7781" font-weight="normal" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Private chat with the bot</text>
-<rect x="14" y="250" width="332" height="44" rx="10" fill="#ffffff" stroke="#0969da" stroke-width="2"/>
-<text x="180.0" y="277" font-size="15" fill="#0969da" font-weight="700" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">START</text>
+<rect x="0.5" y="0.5" width="359" height="329" rx="18" fill="#17212b" stroke="#2b3a4a"/>
+<rect x="0.5" y="0.5" width="359" height="56" rx="18" fill="#232e3c" stroke="#2b3a4a"/>
+<rect x="1" y="38" width="358" height="18" fill="#232e3c"/>
+<line x1="0" y1="56" x2="360" y2="56" stroke="#2b3a4a"/>
+<circle cx="34" cy="28" r="15" fill="#3e7cb1"/>
+<text x="34" y="33" font-size="12" fill="#ffffff" font-weight="700" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">T</text>
+<text x="58" y="25" font-size="15" fill="#ffffff" font-weight="600" text-anchor="start" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Teetime</text>
+<text x="58" y="43" font-size="12" fill="#8b98a5" font-weight="normal" text-anchor="start" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">bot</text>
+<text x="180.0" y="150" font-size="13" fill="#8b98a5" font-weight="normal" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Private chat with the bot</text>
+<rect x="14" y="250" width="332" height="44" rx="10" fill="#232e3c" stroke="#6ab3f3" stroke-width="2"/>
+<text x="180.0" y="277" font-size="15" fill="#6ab3f3" font-weight="700" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">START</text>
 <line x1="180.0" y1="215" x2="180.0" y2="250" stroke="#d1242f" stroke-width="2.5"/>
 <circle cx="180.0" cy="250" r="4" fill="#d1242f"/>
 <rect x="110.0" y="201" width="140" height="26" rx="13" fill="#d1242f"/>
 <text x="180.0" y="219" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Tap Start</text>
-<text x="180.0" y="318" font-size="11" fill="#6e7781" font-weight="normal" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Illustration. Your screen may look a little different.</text>
+<text x="180.0" y="318" font-size="11" fill="#8b98a5" font-weight="normal" text-anchor="middle" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">Illustration. Your screen may look a little different.</text>
 </svg>
