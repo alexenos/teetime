@@ -8,9 +8,9 @@ permalink: /join/
 
 The bot books Northgate tee times for you the moment reservations open, 7 days
 ahead at 6:30am. It books under **your own** Walden membership, so you connect
-your Walden login once. You do that yourself, and the bot never shows it to
-anyone, including the person who invited you. The
-[Privacy Policy](/teetime/privacy/) says how it is protected.
+your Walden login once. You type it into the bot's own form, never into a chat
+message, and the bot doesn't show it back to anyone. The
+[Privacy Policy](/teetime/privacy/) says how it is stored and who could read it.
 
 You need about ten minutes, your phone, and your Walden member number and
 password.
@@ -78,6 +78,10 @@ straight away instead.
 
 You can hold one tee time per day. If you ask for a second on the same day, the
 bot asks whether to replace the first.
+
+The group's admin can also ask the bot to book a tee time for you, under your
+membership. The result comes to your private chat with the bot, like your own
+bookings. If you'd rather they didn't, tell them.
 
 You can also ask in the group. Start your message by tagging the bot.
 
