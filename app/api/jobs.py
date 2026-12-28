@@ -100,7 +100,7 @@ def verify_oidc_token(authorization: str, request: Request) -> bool:
             return False
 
         audience = settings.oidc_audience.rstrip("/")
-        transport_request = google_requests.Request()  # type: ignore[no-untyped-call]
+        transport_request = google_requests.Request()
         claims = id_token.verify_oauth2_token(token, transport_request, audience=audience)  # type: ignore[no-untyped-call]
 
         email = claims.get("email", "")
