@@ -21,7 +21,7 @@ before it is unproven.
 | KMS turned on (`credential_kms_enabled`) | #260 |
 | Pseudonyms assigned at onboarding | #257 |
 | **A real member has connected a login and raced with it** | Not shown yet. See below |
-| **The Fernet key is retired**, so no member's login has a copy the maintainer could read | The retirement PR (a port of #271), merged only after steps 3–6 of `operations/credential-encryption.md` |
+| **The Fernet key is retired**, so no member's login has a copy the maintainer could read | Only once the retirement PR (a port of #271) has merged, its build log shows the apply and the secret destroyed, and the second `clear-fallbacks` has run: steps 3–7 of `operations/credential-encryption.md` |
 
 **Why the retirement was held (checked 2026-12-16).** Established from Cloud Logging, over
 30 days: `teetime-run` made KMS `Encrypt` calls (logins saved on 2026-12-13 and

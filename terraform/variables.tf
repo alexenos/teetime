@@ -231,13 +231,16 @@ variable "credential_kms_enabled" {
     log for the google_kms_crypto_key creation (CLAUDE.md) - because an app
     told about a key it cannot yet use fails every login it saves.
 
-    On, new logins are written with KMS; logins already stored with the Fernet
-    key keep decrypting with it until they are re-entered. See "Moving logins
-    to the KMS key" in operations/credential-encryption.md. The Fernet key it
-    replaced, CREDENTIAL_ENCRYPTION_KEY, has been retired: KMS is now the only
-    way member logins are read in production.
+    On, every member login is written and read with KMS. The Fernet key it
+    replaced, CREDENTIAL_ENCRYPTION_KEY, has been retired, so KMS is the only
+    way production reads a member login. A login still stored only under the
+    Fernet key cannot be read: that member has to /login again. See "Moving
+    logins to the KMS key" in operations/credential-encryption.md.
 
-    Off, everything works exactly as before this change.
+    Off, production has no key for member logins at all. Saving one fails, and
+    the service, racer and observer cannot read the ones stored. Turning this
+    off does not bring the Fernet key back. admin_proxy_enabled refuses it
+    (precondition on the Cloud Run service).
 
     On since 2026-10-03: #255's apply created the key, its grants and the KMS
     audit config (build log 18:57Z, "6 added, 3 changed, 0 destroyed").
