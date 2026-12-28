@@ -972,10 +972,18 @@ morning execution is the one whose tasks log `RACER: task N/M claimed`; take
 its name from that line's `run.googleapis.com/execution_name` label:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND textPayload:"claimed" AND timestamp>="<window - 10 min>" AND timestamp<="<window + 5 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND textPayload:"claimed" AND timestamp>="<window - 10 min>" AND timestamp<="<window + 1 h>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/execution_name",labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
+
+The upper bound is an hour, not minutes, because a task that starts late still
+races (`_hold_until_login`, `app/racer/run.py`, logs `started late`). An ad-hoc
+execution logs `started for ad-hoc booking(s)`, never `claimed`, so the wider
+window does not pull one in. If the claimed lines still name more than one
+execution, take the one whose first line is nearest the 06:25 trigger and say
+so in the report. If they name none, no task claimed a booking: report that,
+not an empty delivery check.
 
 Call that name `<morning execution>`. Then the sends:
 
@@ -1011,7 +1019,13 @@ If the delivery query's output reaches `--limit`, raise it rather than narrowing
 the window.
 
 `RACER: task N/M claimed 1 booking(s) ['<id>']` then maps the task index to its
-booking. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
+booking. A task can also race or report a second group after its own: it logs
+`RACER: task N/M found [...] still unclaimed` (it races that group late) or
+`left [...] unraced` (it sends the not-raced notice), naming that group's
+booking IDs. One task runs one group at a time, so within that task index the
+sends after that line belong to the named group, not to the claimed one. This
+is order within a single task, which is sequential; across tasks, order still
+says nothing. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
 
 **Where the message goes.** A Telegram send goes to the chat the booking was
 *requested in*, stored on the booking as `origin_channel_id` when it was made
