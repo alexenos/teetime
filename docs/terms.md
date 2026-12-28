@@ -6,7 +6,7 @@ permalink: /terms/
 
 # Terms of Service
 
-**Last Updated: October 3, 2026**
+**Last Updated: December 27, 2026**
 
 These Terms of Service ("Terms") govern your use of TeeTime Bot (the "Service"), a Telegram bot. By using the Service, you agree to these Terms.
 

@@ -83,17 +83,20 @@ start your message by tagging the bot, `@NorthgateTeetimebot`, or it won't see i
 - `Book Saturday 8am for 4 players`
 - `Book 9/20 at 12p for 2`
 
-The bot repeats the details back and asks you to confirm.
-**Reply `yes`, or nothing is booked.**
+If that exact time isn't on the tee sheet, the bot offers the nearest real ones
+for you to pick from. Then it repeats the details back and asks you to confirm.
 
-Confirm the date and time! If that exact time isn't on the tee sheet, the bot offers the nearest real ones. At 6:30am on the day reservations open, it races for your time and tells you what it got. If reservations for that day are already open, it books straight away instead.
+**Reply `yes`, or nothing is booked.** Confirm the date and time first!
+
+At 6:30am on the day reservations open, the bot races for your time and tells you what it got. If reservations for that day are already open, it books straight away instead.
 
 You can hold one tee time per day. If you ask for a second on the same day, the
 bot asks whether to replace the first.
 
 The group's admin can also ask the bot to book a tee time for you, under your
-membership. The result comes to wherever you last talked to the bot, which may
-be the group. If you'd rather they didn't book for you, tell them.
+membership. The result goes to wherever you last talked to the bot before they
+booked it, which may be the group. If you'd rather they didn't book for you,
+tell them.
 
 ## Managing your login
 
