@@ -127,9 +127,9 @@ def test_every_timing_setting_reaches_the_racer(variable: str) -> None:
     _attribute, env_name = _TIMING_SETTINGS[variable]
     main_tf = (_TERRAFORM / "main.tf").read_text(encoding="utf-8")
 
-    assert re.search(
-        rf"^\s*{env_name}\s*=\s*.*var\.{variable}\b", main_tf, re.MULTILINE
-    ), f"{env_name} is not set from var.{variable} in terraform/main.tf's booking_env"
+    assert re.search(rf"^\s*{env_name}\s*=\s*.*var\.{variable}\b", main_tf, re.MULTILINE), (
+        f"{env_name} is not set from var.{variable} in terraform/main.tf's booking_env"
+    )
 
 
 def test_the_deployed_aim_is_gate_plus_five(defaults: dict[str, str]) -> None:

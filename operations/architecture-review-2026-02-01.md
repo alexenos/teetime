@@ -180,6 +180,7 @@ Save actual HTML from Walden Golf and test DOM parsing against it:
 def walden_tee_sheet_html():
     return Path("tests/fixtures/walden_tee_sheet.html").read_text()
 
+
 def test_slot_parser_extracts_times(walden_tee_sheet_html):
     parser = WaldenDOMParser()
     slots = parser.find_slots(walden_tee_sheet_html)
