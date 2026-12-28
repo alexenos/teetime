@@ -55,6 +55,10 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Ruff 0.17 also formats Python code blocks inside Markdown. Race reports are
+# records of a morning, and the skills and docs quote code as it was, so
+# Markdown stays out of lint and format.
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "BLE001", "S324"]

@@ -365,7 +365,6 @@ root, so the import resolves on any checkout:
 ```python
 from app.providers.walden_http import parse_html
 from app.providers.walden_http_booker import classify_reserve_response
-
 verdict, reason = classify_reserve_response(parse_html(markup), markup)
 ```
 
@@ -379,7 +378,6 @@ Unwrap it first, which also gives you the `<eval>` scripts:
 from pathlib import Path
 from app.providers.walden_http import parse_html, parse_partial_response
 from app.providers.walden_http_booker import classify_reserve_response
-
 response = parse_partial_response(Path("attempt_01_refused.xml").read_text(errors="replace"))
 verdict, reason = classify_reserve_response(parse_html(response.markup), response.markup)
 ```
