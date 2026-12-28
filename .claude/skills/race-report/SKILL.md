@@ -943,9 +943,13 @@ failed race-path send logs only the provider's own line above. The three-attempt
 line comes from `BookingService._notify_with_retry`, which sends the
 result-delayed notice, the notice for a booking the batch left unaccounted for
 (including the racer's own notices for a group it did not race or that failed
-around its race, `app/racer/run.py`), and the results of a batch run in the service's background.
-In the racer's logs it means one of the first two failed three times, not the
-ordinary confirmation.
+around its race, `app/racer/run.py`), and the result of an ad-hoc booking. Since
+#578 an ad-hoc booking runs as its own `teetime-racer` execution, which reports
+its result this way (`run_adhoc_bookings`); the service sends this way only the
+notice for an ad-hoc booking it could not start (`_start_adhoc_bookings`). In the
+morning race's own execution it means one of the first two failed three times,
+not the ordinary confirmation. An ad-hoc execution's lines carry the same job
+name; it opens with `RACER: <task> started for ad-hoc booking(s) [...]`.
 
 Expect at least one send per booking in the batch; a long message split into
 chunks sends more. Fewer sends than bookings, or a Not delivered line, is a
