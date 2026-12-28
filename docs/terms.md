@@ -63,7 +63,7 @@ These Terms shall be governed by the laws of the State of Texas, without regard 
 
 ## Contact
 
-For questions about these Terms, ask the person who invited you. How your information is handled is in the [Privacy Policy](/teetime/privacy/).
+For questions about these Terms, message Dax on Telegram at [@daxgarner](https://t.me/daxgarner). How your information is handled is in the [Privacy Policy](/teetime/privacy/).
 
 ---
 

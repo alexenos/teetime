@@ -127,7 +127,7 @@ history. If you want that too, send `/forget confirm` **before** you leave:
 afterwards the bot no longer answers you. If you have already left, ask to
 rejoin, then send it.
 
-For anything else, ask the person who invited you.
+For anything else, message Dax on Telegram at [@daxgarner](https://t.me/daxgarner).
 
 Tee times already reserved at the club are your own, and are not affected.
 

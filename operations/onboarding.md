@@ -56,8 +56,8 @@ Done on 2026-10-03, except where noted. The details are under "Members group" in
 1. **Send them two things,** privately, never in the repository: the
    approval-required invite link, and the guide at
    `https://alexenos.github.io/teetime/join/`. The guide cannot carry the link,
-   because the page is public; its step 2 tells anyone without one to ask the
-   person who told them about the bot. A message that works:
+   because the page is public; its step 2 tells anyone without one to message
+   the maintainer on Telegram. A message that works:
 
    > The tee time bot books Northgate times for you at 6:30am, 7 days out. Join
    > here: <invite link>. Then follow https://alexenos.github.io/teetime/join/.
