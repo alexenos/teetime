@@ -7,7 +7,7 @@ and SMS conversations.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1980,6 +1980,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test123",
@@ -2031,6 +2032,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             nonlocal call_count
             call_count += 1
@@ -2105,6 +2107,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             raise ValueError("Multi-player bookings within 48 hours")
 
@@ -2276,6 +2279,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -2379,6 +2383,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -2433,6 +2438,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -5093,6 +5099,8 @@ class TestReviewFixesForSameDayFlow:
 
         with patch("app.services.booking_service.database_service") as mock_db:
             mock_db.get_live_bookings_on = get_live_bookings_on
+            # Nothing of this member's is already being attempted (#580).
+            mock_db.get_bookings = AsyncMock(return_value=[])
             mock_db.create_booking = create
             mock_db.update_booking = AsyncMock(side_effect=lambda b: b)
             results = await asyncio.gather(
