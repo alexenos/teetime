@@ -19,7 +19,7 @@ decision.
 | `deprecated` | files a `td:legacy-feature` issue if its paths still exist; no fix. Other categories neither file nor fix debt on its paths |
 | `removable` | eligible for a removal PR. Other categories neither file nor fix debt on its paths |
 | `planned` | code for it is a question, not a finding |
-| `removed` | lives in the Removed table, not the feature tables; files an issue if code reappears at its paths |
+| `removed` | lives in the Removed table, not the feature tables; files a `td:legacy-feature` issue if code reappears at its paths. Other categories neither file nor fix debt on its paths |
 
 Debt is worked only on `live` and `experimental` features (maintainer, 2026-11-29;
 `operations/routines/tech-debt.md`, "Debt is worked only on active features").
