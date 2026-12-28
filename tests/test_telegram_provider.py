@@ -374,6 +374,165 @@ class TestSendSmsMalformedResponse:
         assert not result.success
 
 
+class TestSendWebAppButton:
+    """The onboarding message whose inline button opens the setup Mini App (#396).
+
+    The only other test that reaches this method replaces it with a fake, so the
+    payload shape and the failure branches are covered here.
+    """
+
+    async def test_sends_one_web_app_button(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+        result = await make_provider(handler).send_web_app_button(
+            "111", "Connect your login", "Open setup", "https://teetime.example.com/setup"
+        )
+
+        assert result.success
+        assert result.message_sid == "42"
+        assert len(requests) == 1
+        assert requests[0].url.path.endswith("/bottest-token/sendMessage")
+        assert json.loads(requests[0].content) == {
+            "chat_id": "111",
+            "text": "Connect your login",
+            "reply_markup": {
+                "inline_keyboard": [
+                    [
+                        {
+                            "text": "Open setup",
+                            "web_app": {"url": "https://teetime.example.com/setup"},
+                        }
+                    ]
+                ]
+            },
+        }
+
+    async def test_missing_token_sends_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "")
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+        result = await make_provider(handler).send_web_app_button("111", "t", "b", "https://x")
+
+        assert not result.success
+        assert result.error_message == "TELEGRAM_BOT_TOKEN is not configured"
+        assert requests == []
+
+    async def test_http_error_reports_status_only(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "secret-token-value")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(400, json={"ok": False, "description": "BUTTON_TYPE_INVALID"})
+
+        with caplog.at_level(logging.ERROR):
+            result = await make_provider(handler).send_web_app_button("111", "t", "b", "https://x")
+
+        assert not result.success
+        assert result.error_message == "HTTP 400"
+        assert "secret-token-value" not in caplog.text
+
+    async def test_transport_error_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("connection refused", request=request)
+
+        result = await make_provider(handler).send_web_app_button("111", "t", "b", "https://x")
+
+        assert not result.success
+        assert result.error_message == "ConnectError"
+
+    @pytest.mark.parametrize(
+        ("response", "error"),
+        [
+            (httpx.Response(200, text="not json"), "JSONDecodeError"),
+            (httpx.Response(200, json={"ok": True, "result": {}}), "KeyError"),
+            (httpx.Response(200, json={"ok": True, "result": None}), "TypeError"),
+        ],
+    )
+    async def test_malformed_2xx_reported(
+        self, monkeypatch: pytest.MonkeyPatch, response: httpx.Response, error: str
+    ) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return response
+
+        result = await make_provider(handler).send_web_app_button("111", "t", "b", "https://x")
+
+        assert not result.success
+        assert result.error_message == error
+
+
+class TestSetChatMenuButton:
+    """Keeps the setup Mini App one tap away in the member's chat (#396).
+
+    Best effort: every failure returns False rather than raising.
+    """
+
+    async def test_sets_web_app_menu_button(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": True})
+
+        ok = await make_provider(handler).set_chat_menu_button(
+            "111", "Setup", "https://teetime.example.com/setup"
+        )
+
+        assert ok is True
+        assert len(requests) == 1
+        assert requests[0].url.path.endswith("/bottest-token/setChatMenuButton")
+        # Telegram's setChatMenuButton takes chat_id as an integer.
+        assert json.loads(requests[0].content) == {
+            "chat_id": 111,
+            "menu_button": {
+                "type": "web_app",
+                "text": "Setup",
+                "web_app": {"url": "https://teetime.example.com/setup"},
+            },
+        }
+
+    async def test_missing_token_sends_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "")
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": True})
+
+        assert await make_provider(handler).set_chat_menu_button("111", "b", "https://x") is False
+        assert requests == []
+
+    async def test_http_error_returns_false(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(400, json={"ok": False, "description": "chat not found"})
+
+        assert await make_provider(handler).set_chat_menu_button("111", "b", "https://x") is False
+
+    async def test_transport_error_returns_false(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "telegram_bot_token", "test-token")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("timed out", request=request)
+
+        assert await make_provider(handler).set_chat_menu_button("111", "b", "https://x") is False
+
+
 class TestRegisterWebhookWithRetry:
     """A registration that fails and is never retried leaves inbound dead: with
     no webhook, no Telegram message can reach the service to wake it."""

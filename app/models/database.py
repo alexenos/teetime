@@ -10,7 +10,19 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Column, Date, DateTime, Enum, Integer, String, Text, Time, text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Integer,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -286,6 +298,33 @@ class TeeSheetGridRecord(Base):
     slots_json = Column(Text, nullable=False)
     slot_count = Column(Integer, nullable=False)
     source = Column(String(32), nullable=True)
+
+
+class EarlyWarningRecord(Base):
+    """
+    Database model for one early warning sent about one booking (issue #572).
+
+    The early-warning job (app/services/early_warning.py) runs daily and looks
+    for things that will make an upcoming race fail before race morning. Each
+    detector warns the member at most once per booking: a row here is what
+    stops tomorrow's run sending the same message again.
+
+    Columns:
+        id: Auto-incrementing primary key.
+        booking_id: The booking warned about.
+        kind: The detector that fired - "sheet_unavailable" today.
+        detail: What it saw, for a post-mortem. No member identifiers.
+        sent_at: When the warning was sent, naive UTC.
+    """
+
+    __tablename__ = "early_warnings"
+    __table_args__ = (UniqueConstraint("booking_id", "kind", name="uq_early_warning_booking_kind"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    booking_id = Column(String(50), nullable=False, index=True)
+    kind = Column(String(32), nullable=False)
+    detail = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 def _normalize_database_url(url: str) -> str:

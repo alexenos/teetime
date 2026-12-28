@@ -114,7 +114,7 @@ computed. They are shaped like the real thing and are not the real thing.
 | `report` | path to the published report, or `null` when `raced` is false |
 | `pr` | the report's PR number, or `null` |
 | `requests` | one object per booking request. Omitted when `raced` is false. |
-| `outcome` | the day's totals, by `RESERVATION_CHECK`. Omitted when `raced` is false. |
+| `outcome` | the day's totals, by `RESERVATION_CHECK`. Omitted when `raced` is false. Rows before 2026-12-19 carry no `unavailable` key; read it as zero. |
 | `confirmed_slots` | whether the requested times were confirmed with the member before the race (#216) |
 
 ### `requests` — one object per request
@@ -123,8 +123,18 @@ computed. They are shaped like the real thing and are not the real thing.
 |---|---|
 | `member` | an opaque member identifier; see below |
 | `requested` | the tee time asked for, CT |
-| `booked` | the tee time reserved, or `null` on a miss |
-| `outcome` | `exact`, `fallback` or `miss`, by `RESERVATION_CHECK`. Exactly one, always present; there is no fourth value and no unscored request. |
+| `booked` | the tee time reserved, or `null` on a `miss` or `unavailable` |
+| `outcome` | `exact`, `fallback`, `miss` or `unavailable`, by `RESERVATION_CHECK`. Exactly one, always present; there is no fifth value and no unscored request. |
+
+**`unavailable` (#572, from 2026-12-19)** is a request with no reservation whose
+whole window the club had blocked before it opened: every Northgate row within
+the window was `disabled` or an event, as read by the racer's own pre-window
+scans. The racer logs `BOOKING_UNAVAILABLE` for it, and that line is the only
+basis for the value. Nothing was there to race for. A Christmas closure is not a
+lost race, so the scoreboard keeps it out of the booked rate rather than
+counting it as a `miss`. Rows written before the value existed are not
+reclassified; the ledger is append-only (2026-12-18, the case that prompted it,
+stays a `miss`).
 
 **Both the detail and the totals are recorded**, even though the totals are a
 rollup of the detail. The totals are what the scoreboard reads, and keeping them
@@ -183,8 +193,8 @@ published. This is the history a trend is plotted from.
 ```json
 {"date":"2026-09-25","routine":"scoreboard","ok":true,
  "published":"docs/scoreboard.json",
- "outcome_all_time":{"exact":0,"fallback":0,"booked":0,"miss":0},
- "outcome_4wk":{"exact":0,"fallback":0,"booked":0,"miss":0},
+ "outcome_all_time":{"exact":0,"fallback":0,"booked":0,"miss":0,"unavailable":0},
+ "outcome_4wk":{"exact":0,"fallback":0,"booked":0,"miss":0,"unavailable":0},
  "streak":{"consecutive":0,"unverified":0,"by_routine":{},"total_ok":0},
  "cost":{"month":"2026-09","usd_total":null,"usd_per_booking":null,"source":"unavailable"}}
 ```

@@ -280,7 +280,7 @@ OPENING_MODE_LADDER = "ladder"
 OPENING_MODE_BURST = "burst"
 
 # Ceiling on burst members, and so on threads and pre-warmed connections. The
-# default plan is 28 since 2026-09-25 (see walden_burst_offsets_ms in
+# default plan is 8 since 2.2.0, 28 before that (see walden_burst_offsets_ms in
 # app/config.py); the cap exists so a misconfigured shape cannot turn into a
 # hundred sockets against the club. A plan longer than this keeps its earliest
 # members and says so in the log.

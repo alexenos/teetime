@@ -76,6 +76,15 @@ def _page(nonce: str) -> str:
   button {{ width:100%; padding:14px; font-size:16px; font-weight:600; border:0;
            border-radius:10px; background:var(--accent); color:var(--accent-fg); }}
   button:disabled {{ opacity:.6; }}
+  .pw {{ position:relative; }}
+  .pw input {{ padding-right:52px; }}
+  #reveal {{ position:absolute; top:0; right:0; width:48px; height:100%; padding:0;
+            background:transparent; color:var(--muted); border-radius:0 10px 10px 0;
+            display:flex; align-items:center; justify-content:center; }}
+  #reveal svg {{ width:22px; height:22px; }}
+  #reveal .off {{ display:none; }}
+  #reveal[aria-pressed=true] .on {{ display:none; }}
+  #reveal[aria-pressed=true] .off {{ display:inline; }}
   #result {{ margin-top:16px; font-size:15px; min-height:1.5em; }}
   #result.bad {{ color:var(--bad); }} #result.good {{ color:var(--good); }}
   a {{ color:var(--accent); }}
@@ -96,10 +105,25 @@ def _page(nonce: str) -> str:
 <form id="form" autocomplete="on" novalidate>
   <label for="login">Walden member number</label>
   <input id="login" name="login" type="text" autocomplete="username" autocapitalize="none"
-         spellcheck="false" maxlength="128" required>
+         autocorrect="off" spellcheck="false" maxlength="128" required>
   <label for="password">Walden password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password"
-         maxlength="256" required>
+  <div class="pw">
+    <input id="password" name="password" type="password" autocomplete="current-password"
+           autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="256" required>
+    <button id="reveal" type="button" aria-label="Show password" aria-pressed="false"
+            aria-controls="password">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+      </svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>
+      </svg>
+    </button>
+  </div>
   <label class="consent"><input id="consent" type="checkbox">
     <span>I agree that the bot may log in to Walden as me to book the tee times I ask for.</span>
   </label>
@@ -126,6 +150,19 @@ def _page(nonce: str) -> str:
   var form = document.getElementById("form");
   var result = document.getElementById("result");
   var button = document.getElementById("submit");
+  var password = document.getElementById("password");
+  var reveal = document.getElementById("reveal");
+  // Show or hide the typed password (#553). Only the field's type changes:
+  // what is submitted, and where, stays the same.
+  function setRevealed(on) {{
+    password.type = on ? "text" : "password";
+    reveal.setAttribute("aria-pressed", on ? "true" : "false");
+  }}
+  // Keep focus where it was, so a tap neither opens nor closes the keyboard.
+  reveal.addEventListener("mousedown", function (ev) {{ ev.preventDefault(); }});
+  reveal.addEventListener("click", function () {{
+    setRevealed(password.type === "password");
+  }});
   function show(text, cls) {{ result.textContent = text; result.className = cls || ""; }}
   function close() {{
     try {{
@@ -157,7 +194,8 @@ def _page(nonce: str) -> str:
       var ok = body.status === "saved";
       show(body.message || "Something went wrong.", ok ? "good" : "bad");
       if (ok) {{
-        document.getElementById("password").value = "";
+        password.value = "";
+        setRevealed(false);
         setTimeout(close, 1800);
       }} else {{
         button.disabled = false;

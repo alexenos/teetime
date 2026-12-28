@@ -121,6 +121,7 @@ class TestRouteSurface:
             ("POST", "/webhooks/telegram"),
             ("POST", "/jobs/execute-due-bookings"),
             ("POST", "/jobs/purge-expired"),
+            ("POST", "/jobs/early-warning"),
             ("GET", "/onboarding/walden"),
             ("POST", "/onboarding/walden"),
         }

@@ -15,6 +15,7 @@ from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
 from app.config import settings
+from app.models.schemas import ParsedIntent
 from app.services.gemini_service import (
     BILLING_ALERT_INTERVAL,
     GEMINI_MAX_ATTEMPTS,
@@ -504,6 +505,126 @@ class TestGeminiServiceBuildParsedIntent:
         assert len(result.tee_time_requests) == 2
         assert result.tee_time_requests[0].requested_date.strftime("%A") == "Saturday"
         assert result.tee_time_requests[1].requested_date.strftime("%A") == "Sunday"
+
+
+class TestBuildParsedIntentPastDates:
+    """_build_parsed_intent moves a date already past to next year (#436).
+
+    Both copies of the rollover are pinned - the ``bookings`` loop and the legacy
+    single-booking fallback - so one cannot drift from the other unnoticed. The
+    clock is patched: "today" is 2025-12-15 throughout.
+    """
+
+    FIXED_NOW = datetime(2025, 12, 15, 12, 0, 0)
+
+    def _build(self, service: GeminiService, args: dict) -> ParsedIntent:
+        with patch("app.services.gemini_service.datetime") as mock_datetime:
+            mock_datetime.now.return_value = self.FIXED_NOW
+            mock_datetime.strptime = datetime.strptime
+            return service._build_parsed_intent(args)
+
+    def test_past_date_in_bookings_rolls_to_next_year(self, gemini_service: GeminiService) -> None:
+        args = {
+            "intent": "book",
+            "bookings": [
+                {"requested_date": "2025-03-10", "requested_time": "08:00"},
+                {"requested_date": "2025-12-20", "requested_time": "09:00"},
+            ],
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_requests is not None
+        assert [r.requested_date for r in result.tee_time_requests] == [
+            date(2026, 3, 10),
+            date(2025, 12, 20),
+        ]
+
+    def test_today_in_bookings_is_not_rolled(self, gemini_service: GeminiService) -> None:
+        args = {
+            "intent": "book",
+            "bookings": [{"requested_date": "2025-12-15", "requested_time": "08:00"}],
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_request is not None
+        assert result.tee_time_request.requested_date == date(2025, 12, 15)
+
+    def test_past_29_february_in_bookings_is_left_unchanged(
+        self, gemini_service: GeminiService
+    ) -> None:
+        # 2025 has no 29 February, so replace() raises and the date is kept as is.
+        args = {
+            "intent": "book",
+            "bookings": [{"requested_date": "2024-02-29", "requested_time": "08:00"}],
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_request is not None
+        assert result.tee_time_request.requested_date == date(2024, 2, 29)
+
+    def test_past_date_in_legacy_fields_rolls_to_next_year(
+        self, gemini_service: GeminiService
+    ) -> None:
+        args = {
+            "intent": "book",
+            "bookings": [],
+            "requested_date": "2025-03-10",
+            "requested_time": "08:00",
+            "num_players": 2,
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_requests is None
+        assert result.tee_time_request is not None
+        assert result.tee_time_request.requested_date == date(2026, 3, 10)
+        assert result.tee_time_request.num_players == 2
+
+    def test_past_29_february_in_legacy_fields_is_left_unchanged(
+        self, gemini_service: GeminiService
+    ) -> None:
+        args = {"intent": "book", "requested_date": "2024-02-29", "requested_time": "08:00"}
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_request is not None
+        assert result.tee_time_request.requested_date == date(2024, 2, 29)
+
+    def test_every_booking_unparseable_and_no_legacy_fields_books_nothing(
+        self, gemini_service: GeminiService
+    ) -> None:
+        args = {
+            "intent": "book",
+            "bookings": [
+                {"requested_date": "invalid", "requested_time": "08:00"},
+                {"requested_date": "2025-12-20", "requested_time": "invalid"},
+            ],
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.intent == "book"
+        assert result.tee_time_request is None
+        assert result.tee_time_requests is None
+
+    def test_every_booking_unparseable_falls_back_to_legacy_fields(
+        self, gemini_service: GeminiService
+    ) -> None:
+        args = {
+            "intent": "book",
+            "bookings": [{"requested_date": "invalid", "requested_time": "invalid"}],
+            "requested_date": "2025-12-20",
+            "requested_time": "08:00",
+        }
+
+        result = self._build(gemini_service, args)
+
+        assert result.tee_time_requests is None
+        assert result.tee_time_request is not None
+        assert result.tee_time_request.requested_date == date(2025, 12, 20)
 
 
 class TestGeminiServiceMockParse:

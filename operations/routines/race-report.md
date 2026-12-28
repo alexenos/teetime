@@ -141,7 +141,19 @@ on record has approached it.
 
 ## The prompt
 
-**Status: clean.** On 2026-11-01 the live trigger's `prompt` field was read with
+**Status: one block to re-paste.** The #572 text was pasted after #574 merged,
+and on 2026-12-22 the live trigger's `prompt` field was read with `get_trigger`
+and compared word for word against the text below, ignoring the markdown the
+routines UI drops (backticks, `**`, heading and list markers). It matches except
+the ledger schema example. There the UI read four placeholders as HTML tags and
+deleted them: `<run date CT>`, `<path or null>`, `<number or null>` and
+`<required when ok is false>`, leaving `"date":""`, `"report":,"pr":,` and
+`"note":""`. A placeholder with no space survives (`<true|false>`,
+`<YYYY-MM-DD>`). The four are now written in braces, `{run date CT}` and so on;
+re-paste the schema block and check it again. Not established: whether the
+live text before 2026-12-22 had the same gap.
+
+Before #572: **clean.** On 2026-11-01 the live trigger's `prompt` field was read with
 `get_trigger` and compared word for word against the text below: it matches,
 including the 2026-10-03 Gate A change and the 2026-10-31 chat/notification
 change. Both were pasted in together on or before that date. This file is the
@@ -150,6 +162,21 @@ directly — the trigger was created through the API, so `update_trigger` refuse
 with *"Agents can only update routines they created"*. Applying a future change
 is a paste into `https://claude.ai/code/routines/trig_018RqvzqheiZPsSMCWf6XCiH`,
 followed by the same word-for-word check.
+
+### What changed from the deployed text (#572, pasted 2026-12-22)
+
+**A fourth outcome, `unavailable`.** A request the racer logged
+`BOOKING_UNAVAILABLE` for (the club had blocked every row in its window before
+the window opened) is scored `unavailable`, with `booked` null, instead of
+`miss`. The scoreboard keeps it out of the booked rate. The `outcome` object
+gains an `unavailable` count. Rows already written keep three keys, and
+`derive_scoreboard.py` reads a missing key as zero. The notification shapes
+(Step 4a and the push-notification rule) gain a fourth verdict, "not raced
+(club closed)", so the outcome has a permitted wording.
+
+**Paste only after #574 has merged** (it merged 2026-12-22). A row with an `unavailable` key fails
+the rollup check in the `derive_scoreboard.py` on `main` before #574, which
+would stop the scoreboard's publication until the reader catches up.
 
 ### What changed from the deployed text (2026-10-31)
 
@@ -209,7 +236,7 @@ Whatever happens - a full race report, a morning with no booking, a broken envir
 
 Write it for a phone screen: lead with the verdict in the first few words, three sentences max, no markdown, no preamble. The shapes, by case:
 
-Full race report, merged clean: won, lost, or fell back; the target slot; the one headline timing/rung fact; and whether you identified a fix. Say nothing about the PR - a clean auto-merge is the expected, silent outcome. e.g. Won - 08/27 8:08 AM booked on the first Reserve, +1006ms. No issues found. or Lost - refused out to 2.5s on all 8 rungs. Fix identified, waiting on you.
+Full race report, merged clean: won, lost, fell back, or not raced (club closed); the target slot; the one headline timing/rung fact; and whether you identified a fix. Say nothing about the PR - a clean auto-merge is the expected, silent outcome. e.g. Won - 08/27 8:08 AM booked on the first Reserve, +1006ms. No issues found. or Lost - refused out to 2.5s on all 8 rungs. Fix identified, waiting on you. or Not raced - 12/25 8:38 AM, the club had blocked every tee time in the window before 6:30 (BOOKING_UNAVAILABLE). No issues found.
 Full race report, PR could not merge: the same shape, but replace the fix clause with the PR number and why it's stuck - CI red, merge conflict, anything else. Never leave this silent; an open-but-unmerged report PR is itself worth flagging. e.g. Won - 8:08 AM booked, +1006ms. Report PR #223 is open but Tests failed - needs a look.
 No booking scheduled: No booking was scheduled for <date> - nothing to report.
 Environment failed: name the path that broke, e.g. Race report could not run - setup_remote_env.sh reported NOT READY, no GCS credential.
@@ -226,12 +253,12 @@ named for the run date in Central Time, written with `gcloud storage cp`. The se
 
 The schema is in operations/ledger/README.md. Read it rather than inventing fields. The shape:
 
-{"date":"<run date CT>","routine":"race-report","ok":<true|false>,
- "raced":<true|false>,"report":<path or null>,"pr":<number or null>,
- "requests":[{"member":null,"requested":"HH:MM","booked":"HH:MM or null","outcome":"exact|fallback|miss"}],
- "outcome":{"exact":N,"fallback":N,"miss":N},
+{"date":"{run date CT}","routine":"race-report","ok":<true|false>,
+ "raced":<true|false>,"report":{path or null},"pr":{number or null},
+ "requests":[{"member":null,"requested":"HH:MM","booked":"HH:MM or null","outcome":"exact|fallback|miss|unavailable"}],
+ "outcome":{"exact":N,"fallback":N,"miss":N,"unavailable":N},
  "confirmed_slots":<true|false>,
- "note":"<required when ok is false>"}
+ "note":"{required when ok is false}"}
 
 `member` is null for now. It is specified as a salted hash prefix, and no salt exists in Secret Manager yet, so there is nothing to compute. Do not substitute a phone number, a name, or anything else that identifies a person - this repository is public. The requested time distinguishes one request from another on a morning, which is enough for every metric currently defined.
 
@@ -288,7 +315,7 @@ A timing table, always - win or lose. One row per step: when it was sent (offset
 A potential fix, short. Even a first-pass guess with little investigation behind it is fine - say plainly that it's a guess. If a real diagnosis needs more digging than is worth doing at this pass, say so and flag that it may be worth a deeper investigation pass (a stronger model than this session runs by default) rather than pushing further on a guess. This goes in the file in full; the chat reply and the notification only say whether a fix was identified, never what it is.
 
 Step 4a - the chat reply and the push notification
-Both carry the same text, capped at three sentences, no markdown, no preamble, verdict first - the maintainer reads this on a phone before they're at a keyboard. Say: won, lost, or fell back, and the target slot; the one headline timing/rung fact worth remembering (e.g. "booked on the first Reserve, +1006ms" or "granted on rung 3 of 8, +2140ms" or "refused out to 2.5s on all 8 rungs"); and, only if Step 4 identified a fix, that one is identified and waiting on the maintainer. Say nothing about the PR here - on a clean auto-merge it is the expected, silent outcome. Step 5 covers the one exception: when the PR can't merge, that fact replaces the fix clause and must be said explicitly.
+Both carry the same text, capped at three sentences, no markdown, no preamble, verdict first - the maintainer reads this on a phone before they're at a keyboard. Say: won, lost, fell back, or not raced (club closed - the request scored unavailable), and the target slot; the one headline timing/rung fact worth remembering (e.g. "booked on the first Reserve, +1006ms" or "granted on rung 3 of 8, +2140ms" or "refused out to 2.5s on all 8 rungs"); and, only if Step 4 identified a fix, that one is identified and waiting on the maintainer. Say nothing about the PR here - on a clean auto-merge it is the expected, silent outcome. Step 5 covers the one exception: when the PR can't merge, that fact replaces the fix clause and must be said explicitly.
 
 Step 5 - write the report, open the PR, merge it, then write the ledger row, push and stop
 Write the full report into operations/race-reports/<YYYY-MM-DD>.md, named for the morning that ran. Match the fuller structure the skill's other reports use (a Targets/Window/Outcome/Code-that-ran header, the full timing table with the rung-by-rung burst breakdown, an Established vs hypothesis section, Recommendations) - the compressed version from Step 4a is what goes in the chat reply and the push notification; the file carries everything the skill's §8 asks for, and is the only place the timing table and burst breakdown appear.
@@ -308,6 +335,6 @@ confirmed_slots comes from the SLOT_AGREEMENT lines, which #216 added and which 
 
 The same lines are what make exact mean something, which nothing could do before. agreed=sheet means the member agreed to a tee time the club's sheet actually offered, so reserving that time is exact in the strict sense. On agreed=unchecked or agreed=none the requested time is only what the member typed and may never have been a slot, so a match carries the weaker meaning. That distinction is carried by confirmed_slots on the row, not by the outcome field - say so in the report's prose, and do not weaken or omit the per-request value to express it.
 
-outcome per request is mechanical, and always exactly one of the three schema values: miss when nothing was reserved, exact when a reservation was made at the requested time, fallback when a reservation was made at any other time. Score it that way on every request, whatever the agreement said. Never invent a fourth value, never leave the field out, and never record a booked request as miss - the totals must roll up, and a request booked at a time nobody can check is still a booking the scoreboard has to count. Miss against not-Miss is how the page presents an unconfirmed morning; it is not a value this row may hold. ok is true if the report is right, which is the normal case; set it false with a note only if you know the report is incomplete or unverified, for instance because the artifacts were missing and you said so in the document. A report that merged but whose CI failed is still ok:true if the analysis is sound - record what happened in note. Then push the notification, and stop.
+outcome per request is mechanical, and always exactly one of the four schema values: unavailable when nothing was reserved and the racer logged `BOOKING_UNAVAILABLE` for that booking (the club had blocked every tee time in its window before the window opened - a closure, not a lost race), miss when nothing was reserved otherwise, exact when a reservation was made at the requested time, fallback when a reservation was made at any other time. Score it that way on every request, whatever the agreement said. Only the `BOOKING_UNAVAILABLE` line makes a request unavailable: a sheet you judge closed by reading it yourself is evidence for the report, not a reason to change the score. Never invent a fifth value, never leave the field out, and never record a booked request as miss - the totals must roll up, and a request booked at a time nobody can check is still a booking the scoreboard has to count. Miss against not-Miss is how the page presents an unconfirmed morning; it is not a value this row may hold. ok is true if the report is right, which is the normal case; set it false with a note only if you know the report is incomplete or unverified, for instance because the artifacts were missing and you said so in the document. A report that merged but whose CI failed is still ok:true if the analysis is sound - record what happened in note. Then push the notification, and stop.
 
 Everything else stays ask-first. If Step 3/4 identified a real fix for the booking code, do not open that PR yourself - describe it in the session and ask the maintainer whether to open it. The standing authorization above covers only the one race-report markdown file; it is not blanket permission to merge anything else to main.

@@ -170,6 +170,16 @@ class TestValidateInitData:
     def test_user_without_numeric_id_refused(self) -> None:
         assert validate_init_data(init_data(user={"id": "555"})) is None
 
+    def test_signed_non_integer_auth_date_refused(self) -> None:
+        # Correctly signed, so it gets past the HMAC check to the auth_date parse.
+        fields = {"user": json.dumps(USER), "auth_date": "soon", "query_id": "AAH-test"}
+        assert validate_init_data(sign(fields)) is None
+
+    def test_signed_user_that_is_not_json_refused(self) -> None:
+        # Correctly signed and fresh, so it gets past the signature and date checks.
+        fields = {"user": "{not json", "auth_date": str(int(time.time())), "query_id": "AAH-test"}
+        assert validate_init_data(sign(fields)) is None
+
     @pytest.mark.parametrize("raw", ["", "garbage", "hash=abc"])
     def test_junk_refused(self, raw: str) -> None:
         assert validate_init_data(raw) is None
@@ -617,6 +627,23 @@ class TestSetupPage:
         html = client.get("/onboarding/walden").text
         assert 'autocomplete="username"' in html
         assert 'autocomplete="current-password"' in html
+
+    def test_password_can_be_shown_and_starts_hidden(self, client: TestClient) -> None:
+        # #553: a show/hide toggle lets a member check what they typed. It is a
+        # plain button, so tapping it never submits the form, and the field
+        # loads hidden.
+        html = client.get("/onboarding/walden").text
+        assert 'id="password" name="password" type="password"' in html
+        assert '<button id="reveal" type="button" aria-label="Show password"' in html
+        assert 'aria-pressed="false"' in html
+        assert "onclick" not in html  # the CSP allows no inline handlers
+
+    def test_neither_field_is_autocorrected(self, client: TestClient) -> None:
+        # Once revealed the password is a text field, which iOS would otherwise
+        # autocorrect; the member number is one already. Either change would
+        # send Walden something other than what the member typed.
+        html = client.get("/onboarding/walden").text
+        assert html.count('autocorrect="off"') == 2
 
 
 class TestSetupSubmit:

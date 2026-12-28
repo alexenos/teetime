@@ -35,6 +35,11 @@ class BookingResult:
     # re-attempting that one risks a second reservation the club counts against
     # the one-round-per-day rule.
     verified_not_reserved: bool = False
+    # Issue #572: the club had blocked every row in the window before it
+    # opened - a closure or block, not a lost race. The race report scores
+    # such a request `unavailable` rather than `miss`. Only ever set with
+    # success=False.
+    unavailable: bool = False
 
 
 @dataclass

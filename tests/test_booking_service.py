@@ -7,7 +7,7 @@ and SMS conversations.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -38,6 +38,29 @@ from app.services.credential_service import (
     WaldenCredentials,
 )
 from app.utils.timezone import CTDateTime
+
+# Ad-hoc bookings start a racer task rather than running in the service (issue
+# #557). Tests stand in for Cloud Run: each start is recorded here, and
+# _run_launched then plays the racer task in-process, the way app/racer/run.py
+# calls run_adhoc_bookings in the task's container.
+_LAUNCHED: list[list[str]] = []
+
+
+@pytest.fixture(autouse=True)
+def racer_launches_are_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    _LAUNCHED.clear()
+
+    async def fake_start(booking_ids: list[str]) -> str:
+        _LAUNCHED.append(list(booking_ids))
+        return "operations/fake"
+
+    monkeypatch.setattr("app.services.booking_service.start_adhoc_execution", fake_start)
+
+
+async def _run_launched(service: BookingService) -> None:
+    """Run every recorded racer start as its task would."""
+    while _LAUNCHED:
+        await service.run_adhoc_bookings(_LAUNCHED.pop(0))
 
 
 @pytest.fixture(autouse=True)
@@ -498,7 +521,7 @@ class TestBookingServiceImmediateExecution:
                     # create_booking returns as soon as the record exists so the
                     # caller can acknowledge; the attempt runs in the background.
                     assert result.status == BookingStatus.IN_PROGRESS
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
             # The batch path, not the single one - and carrying an execute_at,
             # which is what switches the race behaviours on.
@@ -619,7 +642,7 @@ class TestBookingServiceImmediateExecution:
                     result = await booking_service.create_booking("+15551234567", request)
 
                     assert result.status == BookingStatus.IN_PROGRESS
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
             mock_provider.book_multiple_tee_times.assert_awaited_once()
 
@@ -1788,7 +1811,7 @@ class TestBookingService48HourRestriction:
                 booking = await booking_service.create_booking("+15551234567", request)
                 assert booking.request.num_players == 1
                 # Drain the background attempt before the database patch unwinds.
-                await booking_service.wait_for_background_bookings()
+                await _run_launched(booking_service)
 
     @pytest.mark.asyncio
     async def test_multi_player_booking_allowed_after_48_hours(
@@ -1957,6 +1980,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test123",
@@ -2008,6 +2032,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             nonlocal call_count
             call_count += 1
@@ -2082,6 +2107,7 @@ class TestMultipleBookings:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             raise ValueError("Multi-player bookings within 48 hours")
 
@@ -2253,6 +2279,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -2356,6 +2383,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -2410,6 +2438,7 @@ class TestOriginChannelRouting:
             defer_execution: bool = False,
             channel: str | None = None,
             requester_handle: str | None = None,
+            alongside: Collection[str] = (),
         ) -> TeeTimeBooking:
             return TeeTimeBooking(
                 id="test1234",
@@ -2537,9 +2566,9 @@ class TestImmediateMultiBookingRunsAsOneBatch:
 
                     # The regression: two bookings, one task. Checked before
                     # awaiting, while the task set is still populated.
-                    assert len(booking_service._background_tasks) == 1
+                    assert len(_LAUNCHED) == 1
 
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
         # One session, not one per booking.
         assert provider.book_multiple_tee_times.await_count == 1
@@ -2606,7 +2635,7 @@ class TestImmediateMultiBookingRunsAsOneBatch:
                     )
 
                     await booking_service._handle_confirm_intent(session)
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
         # The second booking was still attempted even though the first raised.
         # Counted by distinct booking rather than by call: an undeliverable
@@ -2641,7 +2670,7 @@ class TestImmediateMultiBookingRunsAsOneBatch:
                     )
 
                     await booking_service._handle_confirm_intent(session)
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
         assert mock_sms.send_booking_failure.await_count == 2
         assert all(
@@ -2695,7 +2724,7 @@ class TestImmediateMultiBookingRunsAsOneBatch:
                     )
 
                     await booking_service._handle_confirm_intent(session)
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
         assert mock_sms.send_booking_confirmation.await_count == 1
         assert mock_sms.send_booking_failure.await_count == 1
@@ -3110,70 +3139,10 @@ class TestImmediateBookingDoesNotBlockReply:
                     assert not mock_sms.send_booking_confirmation.await_count
 
                     release.set()
-                    await booking_service.wait_for_background_bookings()
+                    await _run_launched(booking_service)
 
                 # Only once the attempt finishes does the user get the outcome.
                 mock_sms.send_booking_confirmation.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_background_attempt_crash_is_contained(
-        self, booking_service: BookingService, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """An exception in the background attempt is logged, not left unretrieved."""
-        with patch.object(
-            booking_service, "_run_bookings_batch", new=AsyncMock(side_effect=RuntimeError("boom"))
-        ):
-            booking_service._spawn_bookings_batch_execution(["orphan01"])
-            assert booking_service._background_tasks
-
-            # Must not raise, and must not leave the task result unretrieved.
-            with caplog.at_level(logging.ERROR):
-                await booking_service.wait_for_background_bookings()
-
-        assert not booking_service._background_tasks
-        assert "Background batch booking execution failed for ['orphan01']" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_shutdown_wait_cancels_a_hung_attempt(
-        self, booking_service: BookingService
-    ) -> None:
-        """A hung Selenium run must not block gateway and provider cleanup.
-
-        Shutdown awaits this before stopping the gateway and closing the
-        provider, and Cloud Run allows only seconds between SIGTERM and SIGKILL.
-        """
-
-        async def never_finishes(_booking_ids: list[str]) -> None:
-            await asyncio.Event().wait()
-
-        with patch.object(booking_service, "_run_bookings_batch", new=never_finishes):
-            booking_service._spawn_bookings_batch_execution(["hung01"])
-
-            await booking_service.wait_for_background_bookings(timeout=0.05)
-
-        assert not booking_service._background_tasks
-
-    @pytest.mark.asyncio
-    async def test_spawned_task_is_strongly_referenced(
-        self, booking_service: BookingService
-    ) -> None:
-        """The task is held until it completes, so it can't be garbage collected."""
-        started = asyncio.Event()
-        release = asyncio.Event()
-
-        async def slow_execute(_booking_ids: list[str]) -> None:
-            started.set()
-            await release.wait()
-
-        with patch.object(booking_service, "_run_bookings_batch", new=slow_execute):
-            booking_service._spawn_bookings_batch_execution(["orphan01"])
-            await started.wait()
-            assert len(booking_service._background_tasks) == 1
-
-            release.set()
-            await booking_service.wait_for_background_bookings()
-
-        assert not booking_service._background_tasks
 
 
 class TestAdhocBookingsRunTheTimedPath:
@@ -3222,7 +3191,7 @@ class TestAdhocBookingsRunTheTimedPath:
         retry: bool = True,
         booking_ids: tuple[str, ...] = ("adhoc1",),
     ) -> list[tuple[datetime | None, list[str]]]:
-        """Drive _run_bookings_batch, recording each batch call's execute_at.
+        """Drive run_adhoc_bookings, recording each batch call's execute_at.
 
         Returns one (execute_at, booking_ids) per call, which is what the
         timed-then-untimed pairing is asserted on.
@@ -3248,7 +3217,7 @@ class TestAdhocBookingsRunTheTimedPath:
         with patch("app.services.booking_service.settings") as mock_settings:
             mock_settings.walden_adhoc_execute_delay_s = delay_s
             mock_settings.walden_adhoc_untimed_retry = retry
-            await service._run_bookings_batch(list(booking_ids))
+            await service.run_adhoc_bookings(list(booking_ids))
 
         return calls
 
@@ -3417,7 +3386,7 @@ class TestAdhocBookingsRunTheTimedPath:
         with patch("app.services.booking_service.settings") as mock_settings:
             mock_settings.walden_adhoc_execute_delay_s = 90
             mock_settings.walden_adhoc_untimed_retry = True
-            await booking_service._run_bookings_batch(["adhoc1"])
+            await booking_service.run_adhoc_bookings(["adhoc1"])
 
         assert len(calls) == 2, "the retry should have been attempted"
         reported = booking_service._try_notify_booking_result.await_args_list  # type: ignore[attr-defined]
@@ -3628,6 +3597,49 @@ class TestCredentialResolutionFailures:
         provider.book_multiple_tee_times.assert_awaited_once()
         called_requests = provider.book_multiple_tee_times.await_args.kwargs["requests"]
         assert [item.booking_id for item in called_requests] == ["healthy"]
+
+    @pytest.mark.asyncio
+    async def test_batch_logs_an_unavailable_result_by_booking(
+        self, booking_service: BookingService, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Issue #572: the race report keys `unavailable` off this line."""
+        from app.providers.base import BatchBookingItemResult, BatchBookingResult
+
+        closed = self._booking("+15554444444", "closed", time(8, 38))
+
+        async def book_multiple(target_date, requests, execute_at=None) -> BatchBookingResult:  # type: ignore[no-untyped-def]
+            return BatchBookingResult(
+                results=[
+                    BatchBookingItemResult(
+                        booking_id=item.booking_id,
+                        result=BookingResult(
+                            success=False, error_message="club blocked", unavailable=True
+                        ),
+                    )
+                    for item in requests
+                ],
+                total_failed=len(requests),
+            )
+
+        provider = MagicMock()
+        provider.book_multiple_tee_times = AsyncMock(side_effect=book_multiple)
+        booking_service.set_reservation_provider(provider)
+
+        with patch("app.services.booking_service.credential_service") as mock_creds:
+            mock_creds.require_credentials = AsyncMock(
+                return_value=WaldenCredentials(member_number="m", password="pw")
+            )
+            with patch("app.services.booking_service.database_service") as mock_db:
+                mock_db.update_booking = AsyncMock()
+                with caplog.at_level(logging.WARNING):
+                    results = await booking_service.execute_bookings_batch([closed])
+
+        assert dict(results)["closed"].unavailable is True
+        assert closed.status == BookingStatus.FAILED
+        assert any(
+            "BOOKING_UNAVAILABLE: booking closed" in record.getMessage()
+            for record in caplog.records
+        )
 
 
 class TestCredentialIsRequired:
@@ -5130,6 +5142,8 @@ class TestReviewFixesForSameDayFlow:
 
         with patch("app.services.booking_service.database_service") as mock_db:
             mock_db.get_live_bookings_on = get_live_bookings_on
+            # Nothing of this member's is already being attempted (#580).
+            mock_db.get_bookings = AsyncMock(return_value=[])
             mock_db.create_booking = create
             mock_db.update_booking = AsyncMock(side_effect=lambda b: b)
             results = await asyncio.gather(
@@ -5773,3 +5787,326 @@ class TestLateAndUnknownOutcomes:
         assert "I couldn't check how the booking attempt went." in sms.send_sms.await_args.args[1]
         sms.send_booking_failure.assert_not_called()
         db.update_booking.assert_not_called()
+
+
+class TestAdhocBookingsStartARacerTask:
+    """An open-window booking is started as a racer task, not run here (#557).
+
+    Running it in the service left it CPU-throttled after the webhook had
+    answered (2026-12-13) and put a second Chrome in a container sized for one
+    (2026-09-17). The service now only starts the task; if it cannot, the
+    booking must fail loudly rather than sit IN_PROGRESS with nothing behind it.
+    """
+
+    NOW_CT = datetime(2025, 12, 22, 10, 0)
+
+    @staticmethod
+    def _open_window_request() -> TeeTimeRequest:
+        return TeeTimeRequest(
+            requested_date=date(2025, 12, 29),
+            requested_time=time(8, 0),
+            num_players=4,
+            fallback_window_minutes=30,
+        )
+
+    @pytest.mark.asyncio
+    async def test_an_open_window_booking_starts_one_racer_task_and_books_nothing_here(
+        self, booking_service: BookingService
+    ) -> None:
+        import pytz
+
+        provider = MagicMock()
+        provider.book_multiple_tee_times = AsyncMock()
+        booking_service.set_reservation_provider(provider)
+
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            stored = TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            booking = await booking_service.create_booking(
+                "+15551234567", self._open_window_request()
+            )
+
+        assert booking.status == BookingStatus.IN_PROGRESS
+        assert booking.id is not None
+        assert stored[booking.id].status == BookingStatus.IN_PROGRESS
+        assert _LAUNCHED == [[booking.id]]
+        provider.book_multiple_tee_times.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_scheduled_booking_starts_no_racer_task(
+        self, booking_service: BookingService
+    ) -> None:
+        import pytz
+
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+            # A week before the window opens: the 06:28 race books it.
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(
+                datetime(2025, 12, 15, 10, 0)
+            )
+            booking = await booking_service.create_booking(
+                "+15551234567", self._open_window_request()
+            )
+
+        assert booking.status == BookingStatus.SCHEDULED
+        assert _LAUNCHED == []
+
+    @pytest.mark.asyncio
+    async def test_a_failed_start_fails_the_booking_and_tells_the_member_at_once(
+        self,
+        booking_service: BookingService,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        import pytz
+
+        from app.services.booking_service import ADHOC_START_FAILED
+        from app.services.racer_launcher import RacerLaunchError
+
+        async def refuse(_booking_ids: list[str]) -> str:
+            raise RacerLaunchError("Cloud Run refused to start the job: HTTP 403")
+
+        monkeypatch.setattr("app.services.booking_service.start_adhoc_execution", refuse)
+
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch("app.services.booking_service.sms_service") as mock_sms,
+        ):
+            stored = TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+            mock_sms.send_booking_confirmation = AsyncMock(return_value="sid")
+            mock_sms.send_booking_failure = AsyncMock(return_value="sid")
+            with patch.object(CTDateTime, "now") as mock_ct_now:
+                mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+                with caplog.at_level(logging.ERROR):
+                    booking = await booking_service.create_booking(
+                        "+15551234567", self._open_window_request()
+                    )
+
+        # The caller's acknowledgement reads the returned status.
+        assert booking.status == BookingStatus.FAILED
+        assert booking.id is not None
+        assert stored[booking.id].status == BookingStatus.FAILED
+        assert stored[booking.id].error_message == ADHOC_START_FAILED
+
+        mock_sms.send_booking_failure.assert_awaited_once()
+        sent_reason = mock_sms.send_booking_failure.await_args.args[1]
+        assert sent_reason == ADHOC_START_FAILED
+        # The technical reason is logged for the admin, not sent to the member.
+        assert "HTTP 403" not in sent_reason
+        assert "ADHOC_RACER: could not start a racer execution" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_an_unrecorded_failed_start_tells_the_member_the_outcome_is_unknown(
+        self, booking_service: BookingService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import pytz
+
+        from app.services.booking_service import ADHOC_START_FAILED, ADHOC_START_UNKNOWN
+        from app.services.racer_launcher import RacerLaunchError
+
+        async def refuse(_booking_ids: list[str]) -> str:
+            raise RacerLaunchError("refused")
+
+        monkeypatch.setattr("app.services.booking_service.start_adhoc_execution", refuse)
+
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch("app.services.booking_service.sms_service") as mock_sms,
+        ):
+            TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+            mock_sms.send_booking_failure = AsyncMock(return_value="sid")
+            mock_sms.send_sms = AsyncMock(return_value="sid")
+            with patch.object(CTDateTime, "now") as mock_ct_now:
+                mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+                writes = mock_db.update_booking.side_effect
+
+                async def fail_the_failure_write(booking: TeeTimeBooking) -> TeeTimeBooking:
+                    if booking.status == BookingStatus.FAILED:
+                        raise RuntimeError("database down")
+                    result: TeeTimeBooking = await writes(booking)
+                    return result
+
+                mock_db.update_booking.side_effect = fail_the_failure_write
+                booking = await booking_service.create_booking(
+                    "+15551234567", self._open_window_request()
+                )
+
+        assert booking.status == BookingStatus.FAILED
+        # The row is still IN_PROGRESS, so a racer task that did start could
+        # book it: the member is told the outcome is unknown, not "nothing was
+        # reserved".
+        mock_sms.send_booking_failure.assert_not_awaited()
+        mock_sms.send_sms.assert_awaited_once()
+        sent = mock_sms.send_sms.await_args.args[1]
+        assert ADHOC_START_UNKNOWN in sent
+        assert "check the club's website" in sent
+        assert ADHOC_START_FAILED not in sent
+
+
+class TestASecondAttemptForTheSameMemberIsRefused:
+    """An open-window booking waits for the member's running attempt (#580).
+
+    Each racer task logs in with the member's own login. Before #557 the
+    service's one-browser slot kept two of them apart; a racer task per
+    booking does not, and two logins made together have failed one booking
+    outright (the ~80ms case in TestImmediateMultiBookingRunsAsOneBatch).
+    """
+
+    NOW_CT = datetime(2025, 12, 22, 10, 0)
+    MEMBER = "+15551234567"
+
+    @staticmethod
+    def _fake_database(mock_db: MagicMock) -> dict[str, TeeTimeBooking]:
+        """The shared fake, with get_bookings answering from what was written."""
+        stored = TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+
+        async def get_bookings(
+            phone_number: str | None = None, status: BookingStatus | None = None
+        ) -> list[TeeTimeBooking]:
+            return [
+                b.model_copy(deep=True)
+                for b in stored.values()
+                if (phone_number is None or b.phone_number == phone_number)
+                and (status is None or b.status == status)
+            ]
+
+        mock_db.get_bookings = AsyncMock(side_effect=get_bookings)
+        return stored
+
+    @staticmethod
+    def _running(stored: dict[str, TeeTimeBooking], phone_number: str, age: timedelta) -> None:
+        stored["running1"] = TeeTimeBooking(
+            id="running1",
+            phone_number=phone_number,
+            request=TeeTimeRequest(
+                requested_date=date(2025, 12, 28), requested_time=time(9, 0), num_players=1
+            ),
+            status=BookingStatus.IN_PROGRESS,
+            updated_at=datetime.now(UTC).replace(tzinfo=None) - age,
+        )
+
+    @staticmethod
+    def _request() -> TeeTimeRequest:
+        return TeeTimeRequest(
+            requested_date=date(2025, 12, 29), requested_time=time(8, 0), num_players=1
+        )
+
+    async def _create(
+        self, booking_service: BookingService, mock_db: MagicMock, phone_number: str
+    ) -> TeeTimeBooking:
+        import pytz
+
+        with patch.object(CTDateTime, "now") as mock_ct_now:
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            return await booking_service.create_booking(phone_number, self._request())
+
+    @pytest.mark.asyncio
+    async def test_a_second_open_window_booking_is_refused_and_nothing_is_started(
+        self, booking_service: BookingService
+    ) -> None:
+        from app.services.booking_service import ADHOC_STILL_RUNNING
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            with pytest.raises(ValueError) as refused:
+                await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert str(refused.value) == ADHOC_STILL_RUNNING
+        assert _LAUNCHED == []
+        assert list(stored) == ["running1"]
+
+    @pytest.mark.asyncio
+    async def test_another_members_running_attempt_does_not_block(
+        self, booking_service: BookingService
+    ) -> None:
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, "+15559876543", timedelta(minutes=2))
+            booking = await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert booking.status == BookingStatus.IN_PROGRESS
+        assert _LAUNCHED == [[booking.id]]
+
+    @pytest.mark.asyncio
+    async def test_a_row_left_in_progress_past_the_reconciliation_age_does_not_block(
+        self, booking_service: BookingService
+    ) -> None:
+        """A stuck row must not lock the member out until the next restart."""
+        from app.services.booking_service import INTERRUPTED_MIN_AGE
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, INTERRUPTED_MIN_AGE + timedelta(minutes=1))
+            booking = await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert booking.status == BookingStatus.IN_PROGRESS
+        assert _LAUNCHED == [[booking.id]]
+
+    @pytest.mark.asyncio
+    async def test_a_scheduled_booking_is_taken_while_an_attempt_runs(
+        self, booking_service: BookingService
+    ) -> None:
+        """Only an attempt that would log in now is refused."""
+        import pytz
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            with patch.object(CTDateTime, "now") as mock_ct_now:
+                mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(
+                    datetime(2025, 12, 15, 10, 0)
+                )
+                booking = await booking_service.create_booking(self.MEMBER, self._request())
+
+        assert booking.status == BookingStatus.SCHEDULED
+        assert _LAUNCHED == []
+
+    @pytest.mark.asyncio
+    async def test_bookings_confirmed_together_still_start_as_one_task(
+        self, booking_service: BookingService
+    ) -> None:
+        """A multi-confirm's own rows are one batch on one login, not a second attempt."""
+        import pytz
+
+        session = TestImmediateMultiBookingRunsAsOneBatch._session()
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            stored = self._fake_database(mock_db)
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            await booking_service._handle_confirm_intent(session)
+
+        assert len(stored) == 2
+        assert all(b.status == BookingStatus.IN_PROGRESS for b in stored.values())
+        assert len(_LAUNCHED) == 1
+        assert sorted(_LAUNCHED[0]) == sorted(stored)
+
+    @pytest.mark.asyncio
+    async def test_a_multi_confirm_during_a_running_attempt_starts_nothing(
+        self, booking_service: BookingService
+    ) -> None:
+        import pytz
+
+        from app.services.booking_service import ADHOC_STILL_RUNNING
+
+        session = TestImmediateMultiBookingRunsAsOneBatch._session()
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            reply = await booking_service._handle_confirm_intent(session)
+
+        assert list(stored) == ["running1"]
+        assert _LAUNCHED == []
+        assert ADHOC_STILL_RUNNING in reply
