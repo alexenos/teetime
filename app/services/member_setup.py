@@ -135,7 +135,7 @@ async def handle_command(
         return CommandReply(
             "Tap the button to connect your Walden account. Your login goes straight from "
             "your phone to the booking service, encrypted - it's never a chat message, and "
-            "nobody else sees it. I check it with Walden before saving it.",
+            "I never show it to anyone. I check it with Walden before saving it.",
             open_form=True,
         )
 
