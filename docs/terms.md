@@ -6,7 +6,7 @@ permalink: /terms/
 
 # Terms of Service
 
-**Last Updated: October 3, 2026**
+**Last Updated: December 27, 2026**
 
 These Terms of Service ("Terms") govern your use of TeeTime Bot (the "Service"), a Telegram bot. By using the Service, you agree to these Terms.
 
@@ -63,7 +63,7 @@ These Terms shall be governed by the laws of the State of Texas, without regard 
 
 ## Contact
 
-For questions about these Terms, ask the person who invited you. How your information is handled is in the [Privacy Policy](/teetime/privacy/).
+For questions about these Terms, message Dax on Telegram at [@daxgarner](https://t.me/daxgarner). How your information is handled is in the [Privacy Policy](/teetime/privacy/).
 
 ---
 
