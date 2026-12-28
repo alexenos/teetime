@@ -959,13 +959,33 @@ as the member saying they got nothing.
 
 **Attribute each send to its booking by task, never by order.** The tasks run
 concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
-the task. Cloud Logging does:
+the task. Cloud Logging does.
+
+**Scope every query to the morning's execution.** Since #578 an ad-hoc booking
+runs as its own `teetime-racer` execution, under the same job name, and its
+task 0 is labelled `task_index` 0 like the morning's. A query filtered only by
+job name and time mixes the two whenever a member booked ad hoc that day. The
+morning execution is the one whose tasks log `RACER: task N/M claimed`; take
+its name from that line's `run.googleapis.com/execution_name` label:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<racer end>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND textPayload:"claimed" AND timestamp>="<window - 10 min>" AND timestamp<="<window + 5 min>"' \
+  --project=gen-lang-client-0822973627 \
+  --format='value(timestamp,labels."run.googleapis.com/execution_name",labels."run.googleapis.com/task_index",textPayload)' --limit=50
+```
+
+Call that name `<morning execution>`. Then the sends:
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND labels."run.googleapis.com/execution_name"="<morning execution>" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window - 10 min>" AND timestamp<="<racer end>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
+
+The lower bound is ten minutes before the window, not the window: the job is
+triggered at 06:25 (`racer_schedule`, `terraform/variables.tf`), and a group
+whose setup fails before the race (`race()`, `app/racer/run.py`) sends its
+notice then.
 
 The upper bound covers the whole run. A race still going a minute after the
 window sends after `<window + 1 min>`, and the leftover races (`_race_leftovers`)
@@ -973,13 +993,14 @@ run after the `RACER: task N/M finished` line, so neither of those is a safe
 bound. Neither is the 06:28 schedule plus the task timeout: the racer has started
 late before (2026-09-18), and nothing guarantees every task starts at the same
 instant. Use the run's own last line, which no send can follow. `<racer end>` is
-the timestamp this prints: the newest racer line before the next morning's run,
-which starts at 06:28, so `<window + 23 h>` stays clear of it. The execution's
+the timestamp this prints: the morning execution's newest line. Scoping it to
+that execution keeps a later ad-hoc execution's lines out, and `<window + 23 h>`
+stays clear of the next morning's run, which is triggered at 06:25. The execution's
 own completion time would be exact, but `gcloud run jobs executions list` is
 denied to the session account (`run.executions.list`, checked 2026-12-12).
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 23 h>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND labels."run.googleapis.com/execution_name"="<morning execution>" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 23 h>"' \
   --project=gen-lang-client-0822973627 --order=desc --limit=1 --format='value(timestamp)'
 ```
 
