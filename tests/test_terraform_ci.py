@@ -50,9 +50,9 @@ def _terraform_image_versions(cloudbuild_text: str) -> set[str]:
         if not image.startswith("hashicorp/terraform"):
             continue
         _, _, tag = image.partition(":")
-        assert re.fullmatch(
-            r"\d+\.\d+(\.\d+)?", tag
-        ), f"cloudbuild.yaml step image {image!r} does not pin a terraform version"
+        assert re.fullmatch(r"\d+\.\d+(\.\d+)?", tag), (
+            f"cloudbuild.yaml step image {image!r} does not pin a terraform version"
+        )
         versions.add(tag)
     return versions
 

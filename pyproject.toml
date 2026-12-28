@@ -41,7 +41,7 @@ google-genai = "^1.56"
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.0"
 pytest-asyncio = "^0.24.0"
-ruff = "^0.8.0"
+ruff = "^0.17.7"
 mypy = "^1.13.0"
 types-pytz = "^2025.2.0.20251108"
 beautifulsoup4 = "^4.15.0"
@@ -55,10 +55,18 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# Ruff 0.17 also formats Python code blocks inside Markdown. Race reports are
+# records of a morning, and the skills and docs quote code as it was, so
+# Markdown stays out of lint and format.
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "BLE001", "S324"]
-ignore = ["E501"]
+# UP042 (ruff 0.17) wants `class X(str, Enum)` rewritten as `StrEnum`. That is
+# not a lint-only change: `str()` and f-strings of a `StrEnum` member give its
+# value, where `(str, Enum)` gives `ClassName.MEMBER`, and these enums reach
+# logs, messages and the database. Ignored until that is checked per class.
+ignore = ["E501", "UP042"]
 # `# noqa: V10x` codes belong to vulture (see [tool.vulture]), not ruff.
 external = ["V"]
 

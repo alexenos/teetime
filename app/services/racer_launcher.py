@@ -117,8 +117,7 @@ async def start_adhoc_execution(booking_ids: list[str]) -> str:
 
     if response.status_code != 200:
         raise RacerLaunchError(
-            f"Cloud Run refused to start {job}: HTTP {response.status_code} "
-            f"{response.text[:200]}"
+            f"Cloud Run refused to start {job}: HTTP {response.status_code} {response.text[:200]}"
         )
 
     try:

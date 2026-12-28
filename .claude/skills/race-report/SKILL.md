@@ -938,7 +938,21 @@ evidence is the provider's own lines:
 |---|---|---|---|
 | Telegram | `api.telegram.org/bot<redacted>/sendMessage "HTTP/1.1 200 OK"` | that line at 4xx, then `Telegram API error sending to chat ...: 4xx {"ok":false,...}` | `Telegram request failed sending to chat ...` (timeout or connection error; the POST may have landed); a 5xx; `Unexpected Telegram sendMessage response ...`, which is logged on a 2xx, so it most likely posted |
 | Discord | the API POST at 2xx | `Discord API error sending to ...` at 4xx | `Discord request failed sending to ...`; a 5xx |
-| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`, then `Could not report ... after 3 attempts`. A booking stored with channel `twilio` reaches no one | none |
+| Twilio SMS (removed in #532) | never: the provider is gone | `Message not sent: the 'twilio' channel is not supported`. A booking stored with channel `twilio` reaches no one | none |
+
+**`Could not report ... after 3 attempts` is not a race-path line.** The
+normal send in `app/api/jobs.py` goes out once and its result is discarded, so a
+failed race-path send logs only the provider's own line above. The three-attempt
+line comes from `BookingService._notify_with_retry`, which sends the
+result-delayed notice, the notice for a booking the batch left unaccounted for
+(including the racer's own notices for a group it did not race or that failed
+around its race, `app/racer/run.py`), and the result of an ad-hoc booking. Since
+#578 an ad-hoc booking runs as its own `teetime-racer` execution, which reports
+its result this way (`run_adhoc_bookings`); the service sends this way only the
+notice for an ad-hoc booking it could not start (`_start_adhoc_bookings`). In the
+morning race's own execution it means one of the first two failed three times,
+not the ordinary confirmation. An ad-hoc execution's lines carry the same job
+name; it opens with `RACER: <task> started for ad-hoc booking(s) [...]`.
 
 Expect at least one send per booking in the batch; a long message split into
 chunks sends more. Fewer sends than bookings, or a Not delivered line, is a
@@ -948,16 +962,70 @@ as the member saying they got nothing.
 
 **Attribute each send to its booking by task, never by order.** The tasks run
 concurrently, their lines interleave in `run.txt`, and `run.txt` does not carry
-the task. Cloud Logging does:
+the task. Cloud Logging does.
+
+**Scope every query to the morning's execution.** Since #578 an ad-hoc booking
+runs as its own `teetime-racer` execution, under the same job name, and its
+task 0 is labelled `task_index` 0 like the morning's. A query filtered only by
+job name and time mixes the two whenever a member booked ad hoc that day. The
+morning execution is the one whose tasks log `RACER: task N/M claimed`; take
+its name from that line's `run.googleapis.com/execution_name` label:
 
 ```bash
-gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window>" AND timestamp<="<window + 1 min>"' \
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND textPayload:"claimed" AND timestamp>="<window - 10 min>" AND timestamp<="<window + 1 h>"' \
+  --project=gen-lang-client-0822973627 \
+  --format='value(timestamp,labels."run.googleapis.com/execution_name",labels."run.googleapis.com/task_index",textPayload)' --limit=50
+```
+
+The upper bound is an hour, not minutes, because a task that starts late still
+races (`_hold_until_login`, `app/racer/run.py`, logs `started late`). An ad-hoc
+execution logs `started for ad-hoc booking(s)`, never `claimed`, so the wider
+window does not pull one in. If the claimed lines still name more than one
+execution, take the one whose first line is nearest the 06:25 trigger and say
+so in the report. If they name none, no task claimed a booking: report that,
+not an empty delivery check.
+
+Call that name `<morning execution>`. Then the sends:
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND labels."run.googleapis.com/execution_name"="<morning execution>" AND (textPayload:"api.telegram.org" OR textPayload:"sending to" OR textPayload:"channel is not supported" OR textPayload:"Could not report") AND timestamp>="<window - 10 min>" AND timestamp<="<racer end>"' \
   --project=gen-lang-client-0822973627 \
   --format='value(timestamp,labels."run.googleapis.com/task_index",textPayload)' --limit=50
 ```
 
+The lower bound is ten minutes before the window, not the window: the job is
+triggered at 06:25 (`racer_schedule`, `terraform/variables.tf`), and a group
+whose setup fails before the race (`race()`, `app/racer/run.py`) sends its
+notice then.
+
+The upper bound covers the whole run. A race still going a minute after the
+window sends after `<window + 1 min>`, and the leftover races (`_race_leftovers`)
+run after the `RACER: task N/M finished` line, so neither of those is a safe
+bound. Neither is the 06:28 schedule plus the task timeout: the racer has started
+late before (2026-09-18), and nothing guarantees every task starts at the same
+instant. Use the run's own last line, which no send can follow. `<racer end>` is
+the timestamp this prints: the morning execution's newest line. Scoping it to
+that execution keeps a later ad-hoc execution's lines out, and `<window + 23 h>`
+stays clear of the next morning's run, which is triggered at 06:25. The execution's
+own completion time would be exact, but `gcloud run jobs executions list` is
+denied to the session account (`run.executions.list`, checked 2026-12-12).
+
+```bash
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="teetime-racer" AND labels."run.googleapis.com/execution_name"="<morning execution>" AND timestamp>="<window - 1 h>" AND timestamp<="<window + 23 h>"' \
+  --project=gen-lang-client-0822973627 --order=desc --limit=1 --format='value(timestamp)'
+```
+
+If the delivery query's output reaches `--limit`, raise it rather than narrowing
+the window.
+
 `RACER: task N/M claimed 1 booking(s) ['<id>']` then maps the task index to its
-booking. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
+booking. A task can also race or report a second group after its own: it logs
+`RACER: task N/M found [...] still unclaimed` (it races that group late) or
+`left [...] unraced` (it sends the not-raced notice), naming that group's
+booking IDs. One task runs one group at a time, so within that task index the
+sends after that line belong to the named group, not to the claimed one. This
+is order within a single task, which is sequential; across tasks, order still
+says nothing. On 2026-10-04 task 1's send was `200 OK` and task 3's was `400`.
 
 **Where the message goes.** A Telegram send goes to the chat the booking was
 *requested in*, stored on the booking as `origin_channel_id` when it was made

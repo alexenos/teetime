@@ -3112,9 +3112,11 @@ class WaldenGolfProvider(ReservationProvider):
                 try:
                     # First check if URL changed (common for successful bookings)
                     wait.until(
-                        lambda d: "confirmation" in d.current_url.lower()
-                        or "success" in d.current_url.lower()
-                        or "thank" in d.current_url.lower()
+                        lambda d: (
+                            "confirmation" in d.current_url.lower()
+                            or "success" in d.current_url.lower()
+                            or "thank" in d.current_url.lower()
+                        )
                     )
                 except TimeoutException:
                     # URL didn't change, try waiting for success text on page
@@ -3743,8 +3745,7 @@ class WaldenGolfProvider(ReservationProvider):
             - timing: dict of per-phase timing metrics
         """
         logger.info(
-            f"FAST_BOOKING: Starting rapid JS chain for slot {slot_index}, "
-            f"{num_players} players"
+            f"FAST_BOOKING: Starting rapid JS chain for slot {slot_index}, {num_players} players"
         )
 
         result = self._run_booking_chain_js(driver, slot_index, num_players)
