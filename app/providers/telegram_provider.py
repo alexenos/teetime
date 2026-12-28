@@ -671,7 +671,7 @@ class TelegramProvider(SMSProvider):
             # secret_token was rejected (see the charset note in
             # operations/telegram-setup.md).
             logger.error(
-                f"Failed to register Telegram webhook at {url}: " f"HTTP {exc.response.status_code}"
+                f"Failed to register Telegram webhook at {url}: HTTP {exc.response.status_code}"
             )
             return False
         except httpx.HTTPError as exc:

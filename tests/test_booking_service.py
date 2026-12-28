@@ -302,9 +302,11 @@ class TestBookingServiceBookings:
         )
         with patch("app.services.booking_service.database_service") as mock_db:
             mock_db.get_bookings = AsyncMock(
-                side_effect=lambda **kwargs: [sample_booking]
-                if kwargs.get("status") == BookingStatus.SCHEDULED
-                else [cancelled_booking]
+                side_effect=lambda **kwargs: (
+                    [sample_booking]
+                    if kwargs.get("status") == BookingStatus.SCHEDULED
+                    else [cancelled_booking]
+                )
             )
             scheduled = await booking_service.get_bookings(status=BookingStatus.SCHEDULED)
             cancelled = await booking_service.get_bookings(status=BookingStatus.CANCELLED)
@@ -4339,8 +4341,8 @@ class TestSlotAgreement:
         sample_session: UserSession,
         no_tee_sheet_on_file: AsyncMock,
     ) -> None:
-        no_tee_sheet_on_file.side_effect = lambda d: (
-            _grid_for(d, EIGHT_MINUTE if d == TUE else ALTERNATING)
+        no_tee_sheet_on_file.side_effect = lambda d: _grid_for(
+            d, EIGHT_MINUTE if d == TUE else ALTERNATING
         )
         await booking_service._handle_book_intent(sample_session, self._parsed(TUE, time(8, 0)))
 
@@ -4414,8 +4416,8 @@ class TestSlotAgreement:
         sample_session: UserSession,
         no_tee_sheet_on_file: AsyncMock,
     ) -> None:
-        no_tee_sheet_on_file.side_effect = lambda d: (
-            _grid_for(d, EIGHT_MINUTE if d == TUE else ALTERNATING)
+        no_tee_sheet_on_file.side_effect = lambda d: _grid_for(
+            d, EIGHT_MINUTE if d == TUE else ALTERNATING
         )
         parsed = ParsedIntent(
             intent="book",

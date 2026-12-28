@@ -382,8 +382,7 @@ class TestLeave:
         assert "deleted the Walden login" in to_member[0]["message"]
         assert "1 tee time already reserved at the club" in to_member[0]["message"]
         assert to_admin[0]["message"] == (
-            "Sam left the members group. Cancelled 2 pending bookings; "
-            "deleted their Walden login."
+            "Sam left the members group. Cancelled 2 pending bookings; deleted their Walden login."
         )
 
     async def test_removal_by_an_admin_counts_as_leaving(
@@ -453,8 +452,7 @@ class TestLeave:
         await telegram_members.offboard(update["new_chat_member"]["user"])
 
         assert sent[-1]["message"] == (
-            "Sam left the members group. Cancelled 0 pending bookings; "
-            "no Walden login was stored."
+            "Sam left the members group. Cancelled 0 pending bookings; no Walden login was stored."
         )
 
     async def test_cancel_loses_to_a_racer_that_already_claimed(
