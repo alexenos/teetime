@@ -23,6 +23,6 @@ def test_version_is_major_minor_patch() -> None:
 def test_pyproject_version_is_frozen() -> None:
     with PYPROJECT.open("rb") as f:
         declared = tomllib.load(f)["tool"]["poetry"]["version"]
-    assert (
-        declared == FROZEN_PYPROJECT_VERSION
-    ), "Bump app/__init__.py, not pyproject.toml: see operations/versioning.md"
+    assert declared == FROZEN_PYPROJECT_VERSION, (
+        "Bump app/__init__.py, not pyproject.toml: see operations/versioning.md"
+    )

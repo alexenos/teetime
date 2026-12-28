@@ -815,8 +815,7 @@ class TestFindResponseMessage:
     def test_nested_containers_are_not_repeated(self) -> None:
         """A wrapper and its child would otherwise both carry the same text."""
         markup = (
-            '<div class="ui-messages"><div class="ui-messages-error">'
-            "Only one per day</div></div>"
+            '<div class="ui-messages"><div class="ui-messages-error">Only one per day</div></div>'
         )
 
         assert find_response_message(markup) == "Only one per day"
@@ -846,8 +845,7 @@ class TestFindResponseMessage:
         was not confirmed.
         """
         assert find_response_message(RESTRICTION_POPUP) == (
-            "Restriction: Member: Sample, Member is restricted for 1 round(s) "
-            "on Northgate per Day"
+            "Restriction: Member: Sample, Member is restricted for 1 round(s) on Northgate per Day"
         )
 
     def test_popup_buttons_and_widget_scripts_are_not_message_text(self) -> None:

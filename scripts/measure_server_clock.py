@@ -110,7 +110,7 @@ def measure(host: str, samples: int, poll_interval: float) -> None:
     rtt_med = statistics.median(rtts) * 1000
     print(f"\nRequests: {len(rtts)}  (poll interval {poll_interval * 1000:.0f}ms)")
     print(f"RTT: min {rtt_min:.0f}ms, median {rtt_med:.0f}ms, max {max(rtts) * 1000:.0f}ms")
-    print("One-way latency (~RTT/2): " f"~{rtt_min / 2:.0f}ms best case")
+    print(f"One-way latency (~RTT/2): ~{rtt_min / 2:.0f}ms best case")
 
     coarse = statistics.median(coarse_offsets)
     print(

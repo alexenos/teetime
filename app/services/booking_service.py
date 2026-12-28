@@ -56,8 +56,7 @@ INTERRUPTED_ERROR_MESSAGE = (
 # booking (issue #557). Nothing was attempted, so nothing was reserved; the
 # technical reason is in the ADHOC_RACER log line, not in the member's message.
 ADHOC_START_FAILED = (
-    "The booking could not be started, so nothing was reserved. "
-    "Please try again in a few minutes."
+    "The booking could not be started, so nothing was reserved. Please try again in a few minutes."
 )
 
 # Sent instead when that failure could not be recorded: the row is still
