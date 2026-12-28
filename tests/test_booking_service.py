@@ -5896,3 +5896,166 @@ class TestAdhocBookingsStartARacerTask:
         assert ADHOC_START_UNKNOWN in sent
         assert "check the club's website" in sent
         assert ADHOC_START_FAILED not in sent
+
+
+class TestASecondAttemptForTheSameMemberIsRefused:
+    """An open-window booking waits for the member's running attempt (#580).
+
+    Each racer task logs in with the member's own login. Before #557 the
+    service's one-browser slot kept two of them apart; a racer task per
+    booking does not, and two logins made together have failed one booking
+    outright (the ~80ms case in TestImmediateMultiBookingRunsAsOneBatch).
+    """
+
+    NOW_CT = datetime(2025, 12, 22, 10, 0)
+    MEMBER = "+15551234567"
+
+    @staticmethod
+    def _fake_database(mock_db: MagicMock) -> dict[str, TeeTimeBooking]:
+        """The shared fake, with get_bookings answering from what was written."""
+        stored = TestImmediateMultiBookingRunsAsOneBatch._fake_database(mock_db)
+
+        async def get_bookings(
+            phone_number: str | None = None, status: BookingStatus | None = None
+        ) -> list[TeeTimeBooking]:
+            return [
+                b.model_copy(deep=True)
+                for b in stored.values()
+                if (phone_number is None or b.phone_number == phone_number)
+                and (status is None or b.status == status)
+            ]
+
+        mock_db.get_bookings = AsyncMock(side_effect=get_bookings)
+        return stored
+
+    @staticmethod
+    def _running(stored: dict[str, TeeTimeBooking], phone_number: str, age: timedelta) -> None:
+        stored["running1"] = TeeTimeBooking(
+            id="running1",
+            phone_number=phone_number,
+            request=TeeTimeRequest(
+                requested_date=date(2025, 12, 28), requested_time=time(9, 0), num_players=1
+            ),
+            status=BookingStatus.IN_PROGRESS,
+            updated_at=datetime.now(UTC).replace(tzinfo=None) - age,
+        )
+
+    @staticmethod
+    def _request() -> TeeTimeRequest:
+        return TeeTimeRequest(
+            requested_date=date(2025, 12, 29), requested_time=time(8, 0), num_players=1
+        )
+
+    async def _create(
+        self, booking_service: BookingService, mock_db: MagicMock, phone_number: str
+    ) -> TeeTimeBooking:
+        import pytz
+
+        with patch.object(CTDateTime, "now") as mock_ct_now:
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            return await booking_service.create_booking(phone_number, self._request())
+
+    @pytest.mark.asyncio
+    async def test_a_second_open_window_booking_is_refused_and_nothing_is_started(
+        self, booking_service: BookingService
+    ) -> None:
+        from app.services.booking_service import ADHOC_STILL_RUNNING
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            with pytest.raises(ValueError) as refused:
+                await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert str(refused.value) == ADHOC_STILL_RUNNING
+        assert _LAUNCHED == []
+        assert list(stored) == ["running1"]
+
+    @pytest.mark.asyncio
+    async def test_another_members_running_attempt_does_not_block(
+        self, booking_service: BookingService
+    ) -> None:
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, "+15559876543", timedelta(minutes=2))
+            booking = await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert booking.status == BookingStatus.IN_PROGRESS
+        assert _LAUNCHED == [[booking.id]]
+
+    @pytest.mark.asyncio
+    async def test_a_row_left_in_progress_past_the_reconciliation_age_does_not_block(
+        self, booking_service: BookingService
+    ) -> None:
+        """A stuck row must not lock the member out until the next restart."""
+        from app.services.booking_service import INTERRUPTED_MIN_AGE
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, INTERRUPTED_MIN_AGE + timedelta(minutes=1))
+            booking = await self._create(booking_service, mock_db, self.MEMBER)
+
+        assert booking.status == BookingStatus.IN_PROGRESS
+        assert _LAUNCHED == [[booking.id]]
+
+    @pytest.mark.asyncio
+    async def test_a_scheduled_booking_is_taken_while_an_attempt_runs(
+        self, booking_service: BookingService
+    ) -> None:
+        """Only an attempt that would log in now is refused."""
+        import pytz
+
+        with patch("app.services.booking_service.database_service") as mock_db:
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            with patch.object(CTDateTime, "now") as mock_ct_now:
+                mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(
+                    datetime(2025, 12, 15, 10, 0)
+                )
+                booking = await booking_service.create_booking(self.MEMBER, self._request())
+
+        assert booking.status == BookingStatus.SCHEDULED
+        assert _LAUNCHED == []
+
+    @pytest.mark.asyncio
+    async def test_bookings_confirmed_together_still_start_as_one_task(
+        self, booking_service: BookingService
+    ) -> None:
+        """A multi-confirm's own rows are one batch on one login, not a second attempt."""
+        import pytz
+
+        session = TestImmediateMultiBookingRunsAsOneBatch._session()
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            stored = self._fake_database(mock_db)
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            await booking_service._handle_confirm_intent(session)
+
+        assert len(stored) == 2
+        assert all(b.status == BookingStatus.IN_PROGRESS for b in stored.values())
+        assert len(_LAUNCHED) == 1
+        assert sorted(_LAUNCHED[0]) == sorted(stored)
+
+    @pytest.mark.asyncio
+    async def test_a_multi_confirm_during_a_running_attempt_starts_nothing(
+        self, booking_service: BookingService
+    ) -> None:
+        import pytz
+
+        from app.services.booking_service import ADHOC_STILL_RUNNING
+
+        session = TestImmediateMultiBookingRunsAsOneBatch._session()
+        with (
+            patch("app.services.booking_service.database_service") as mock_db,
+            patch.object(CTDateTime, "now") as mock_ct_now,
+        ):
+            stored = self._fake_database(mock_db)
+            self._running(stored, self.MEMBER, timedelta(minutes=2))
+            mock_ct_now.return_value = pytz.timezone("America/Chicago").localize(self.NOW_CT)
+            reply = await booking_service._handle_confirm_intent(session)
+
+        assert list(stored) == ["running1"]
+        assert _LAUNCHED == []
+        assert ADHOC_STILL_RUNNING in reply

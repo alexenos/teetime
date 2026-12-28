@@ -10,7 +10,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -63,6 +63,17 @@ ADHOC_START_FAILED = (
 # Sent instead when that failure could not be recorded: the row is still
 # IN_PROGRESS, so a racer task that did start could still book it.
 ADHOC_START_UNKNOWN = "I couldn't confirm that the booking attempt started."
+
+# Sent, and nothing recorded, when an already-open booking arrives while one of
+# the same member's bookings is still being attempted (issue #580). Each
+# attempt logs in with the member's own login, and the club's site has been
+# seen to accept one of two logins made together and leave the other on the
+# login page, failing that booking outright.
+ADHOC_STILL_RUNNING = (
+    "Your other booking is still being attempted, and the club's site only lets one "
+    "login in at a time. I'll message you with that result in a minute or two; send "
+    "this one again after that."
+)
 
 # The longest failure reason worth sending a member, and the markers that a
 # driver exception rather than the club is talking.
@@ -1705,6 +1716,7 @@ class BookingService:
                     defer_execution=True,
                     channel=attribution.channel,
                     requester_handle=attribution.requester_handle,
+                    alongside=[b.id for b in successful_bookings if b.id is not None],
                 )
                 successful_bookings.append(booking)
             except ValueError as e:
@@ -2407,6 +2419,7 @@ class BookingService:
         defer_execution: bool = False,
         channel: str | None = None,
         requester_handle: str | None = None,
+        alongside: Collection[str] = (),
     ) -> TeeTimeBooking:
         """
         Create a new booking record and schedule it for execution.
@@ -2442,13 +2455,19 @@ class BookingService:
                 set this so they can run the whole set as one batch instead of
                 one concurrent attempt per booking; they then own both starting
                 the work and reporting the outcome.
+            alongside: IDs of bookings created earlier in the same
+                confirmation. They will run in the same racer task as this
+                one, on one login, so they do not count as an attempt already
+                running (issue #580).
 
         Returns:
             The created TeeTimeBooking record.
 
         Raises:
-            ValueError: If multi-player booking is requested within 48 hours, or
-                if the booking is attributed to the proxy admin's own identity.
+            ValueError: If multi-player booking is requested within 48 hours,
+                if the booking is attributed to the proxy admin's own identity,
+                or if the window is already open while another of the member's
+                bookings is still being attempted.
         """
         lock = self._member_locks.setdefault(phone_number, asyncio.Lock())
         async with lock:
@@ -2457,6 +2476,10 @@ class BookingService:
             booking_id = str(uuid.uuid4())[:8]
 
             execution_time = self._calculate_execution_time(request.requested_date)
+            if CTDateTime.normalize_to_ct(execution_time) <= CTDateTime.now():
+                # Checked under the member lock, so two messages arriving
+                # together cannot both see nothing running.
+                await self._refuse_while_an_attempt_runs(phone_number, alongside)
 
             booking = TeeTimeBooking(
                 id=booking_id,
@@ -2505,6 +2528,35 @@ class BookingService:
                     await self._start_adhoc_bookings([created_booking])
 
         return created_booking
+
+    async def _refuse_while_an_attempt_runs(
+        self, phone_number: str, alongside: Collection[str]
+    ) -> None:
+        """Refuse an already-open booking while another of this member's runs.
+
+        Since #557 an open-window booking runs in a racer task of its own, so
+        the service's one-browser slot no longer keeps two attempts on the same
+        login apart (issue #580). Two racer tasks would log in to the club's
+        site with the member's login at about the same time.
+
+        A row counts only if it was touched within INTERRUPTED_MIN_AGE: the
+        racer re-stamps its rows when its task starts, and a row older than that
+        is one startup reconciliation would treat as abandoned. Without the
+        bound, a row stuck IN_PROGRESS would block the member until the next
+        restart.
+        """
+        cutoff = datetime.now(UTC).replace(tzinfo=None) - INTERRUPTED_MIN_AGE
+        running = await database_service.get_bookings(
+            phone_number=phone_number, status=BookingStatus.IN_PROGRESS
+        )
+        for other in running:
+            if other.id in alongside or other.updated_at < cutoff:
+                continue
+            logger.info(
+                "ADHOC_REFUSED: booking %s is still being attempted for this member",
+                other.id,
+            )
+            raise ValueError(ADHOC_STILL_RUNNING)
 
     async def _start_adhoc_bookings(self, bookings: list[TeeTimeBooking]) -> None:
         """Start one racer task for already-open bookings, or fail them now.
