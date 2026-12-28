@@ -94,9 +94,9 @@ You can hold one tee time per day. If you ask for a second on the same day, the
 bot asks whether to replace the first.
 
 The group's admin can also ask the bot to book a tee time for you, under your
-membership. The result goes to wherever you last talked to the bot before they
-booked it, which may be the group. If you'd rather they didn't book for you,
-tell them.
+membership. The result goes to wherever you last asked the bot for something
+before they booked it, which may be the group. Commands such as `/status` don't
+count. If you'd rather they didn't book for you, tell them.
 
 ## Managing your login
 
