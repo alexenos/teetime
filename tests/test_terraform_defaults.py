@@ -204,16 +204,20 @@ def test_nothing_deployed_reads_dot_github() -> None:
     or the build ever used a file under ``.github/``, that change would land on
     ``main`` and not on the live service.
     """
+    # Any ".github" except the Pages host: the setup form links the Privacy
+    # Policy at alexenos.github.io, a web address, not a file in the image.
+    # Kept broad otherwise, so a built path like "%s.github/..." still fails.
+    dot_github = re.compile(r"\.github(?!\.io)")
     offenders = [
         str(path.relative_to(_REPO))
         for path in (_REPO / "app").rglob("*.py")
-        if ".github" in path.read_text(encoding="utf-8")
+        if dot_github.search(path.read_text(encoding="utf-8"))
     ]
     assert not offenders, f"app/ references .github/: {offenders}"
     for name in ("Dockerfile", "cloudbuild.yaml"):
         for line in (_REPO / name).read_text(encoding="utf-8").splitlines():
             code = line.split("#", 1)[0]
-            assert ".github" not in code, f"{name} uses .github/: {line.strip()}"
+            assert not dot_github.search(code), f"{name} uses .github/: {line.strip()}"
 
 
 def test_nothing_deployed_depends_on_scripts() -> None:

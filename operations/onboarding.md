@@ -3,7 +3,7 @@
 The maintainer's runbook for self-service onboarding (#179, #239–#244, #256).
 
 The maintainer's step per member is to approve a join request. The member does
-the rest, and the maintainer never sees their Walden login.
+the rest, and the maintainer never handles their Walden login.
 
 The member-facing guide is public at `alexenos.github.io/teetime/join/`
 (`docs/join.md`). This file is the maintainer's side.
@@ -61,7 +61,7 @@ Done on 2026-10-03, except where noted. The details are under "Members group" in
 
    > The tee time bot books Northgate times for you at 6:30am, 7 days out. Join
    > here: <invite link>. Then follow https://alexenos.github.io/teetime/join/.
-   > It takes ten minutes, and I never see your Walden password.
+   > It takes ten minutes, and your Walden password never goes through a chat.
 
 2. **Approve their join request** when Telegram notifies you. The bot then
    welcomes them in the group with a link to a private chat.

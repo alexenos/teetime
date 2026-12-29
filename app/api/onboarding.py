@@ -46,6 +46,7 @@ _STATUS_CODES = {
 }
 
 _REPO_URL = "https://github.com/alexenos/teetime/blob/main/app/services/member_setup.py"
+_PRIVACY_URL = "https://alexenos.github.io/teetime/privacy/"
 
 
 def _page(nonce: str) -> str:
@@ -95,7 +96,9 @@ def _page(nonce: str) -> str:
 <p>The tee time bot books under your own Walden membership, so it needs your Walden login.</p>
 <ul>
   <li>It goes straight from your phone to the booking service, encrypted. It is never a
-      chat message, and the person who runs the bot never sees it.</li>
+      chat message, and the bot never shows it to anyone.
+      <a href="{_PRIVACY_URL}" target="_blank" rel="noopener">The Privacy Policy</a>
+      says how it is stored and who could read it.</li>
   <li>Walden checks it before it's saved.</li>
   <li>The bot's admin can ask the bot to book on your behalf, under your membership.</li>
   <li>Send <b>/forget</b> to the bot any time to delete it.
@@ -125,7 +128,8 @@ def _page(nonce: str) -> str:
     </button>
   </div>
   <label class="consent"><input id="consent" type="checkbox">
-    <span>I agree that the bot may log in to Walden as me to book the tee times I ask for.</span>
+    <span>I agree that the bot may log in to Walden as me to book the tee times I ask for,
+      and those the bot's admin asks for on my behalf.</span>
   </label>
   <button id="submit" type="submit">Connect</button>
   <div id="result" role="status" aria-live="polite"></div>
