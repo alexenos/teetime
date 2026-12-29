@@ -3893,8 +3893,7 @@ class TestUnconfirmedBookingResolution:
         # Nothing about chains, phases or phrase checks: the member gets the
         # club's sentence and nothing else. The rest is in the log.
         assert result.error_message == (
-            "Restriction: Member: Sample, Member is restricted for 1 round(s) "
-            "on Northgate per Day"
+            "Restriction: Member: Sample, Member is restricted for 1 round(s) on Northgate per Day"
         )
 
     def test_an_unreadable_reservations_page_is_still_admitted(
@@ -4186,7 +4185,7 @@ class TestBrowserErrorMessageExtraction:
     def _driver_showing(self, markup: str) -> MagicMock:
         """A driver whose first selector match is a container holding ``markup``."""
         element = MagicMock()
-        element.get_attribute.side_effect = lambda name: (markup if name == "outerHTML" else None)
+        element.get_attribute.side_effect = lambda name: markup if name == "outerHTML" else None
         element.is_displayed.return_value = True
         element.text = "unused - the markup is what gets read"
 
@@ -4205,8 +4204,7 @@ class TestBrowserErrorMessageExtraction:
         )
 
         assert message == (
-            "Restriction: Member: Sample, Member is restricted for 1 round(s) "
-            "on Northgate per Day"
+            "Restriction: Member: Sample, Member is restricted for 1 round(s) on Northgate per Day"
         )
 
     def test_unreadable_markup_falls_back_to_the_rendered_text(

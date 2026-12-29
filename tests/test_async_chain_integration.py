@@ -148,8 +148,7 @@ def wait_for_gate_removed(driver) -> None:  # type: ignore[no-untyped-def]
 
     WebDriverWait(driver, _POLL_TIMEOUT_S).until(
         lambda d: d.execute_script(
-            "return !document.querySelector('.ui-datascroller')"
-            ".classList.contains('disable-div')"
+            "return !document.querySelector('.ui-datascroller').classList.contains('disable-div')"
         )
     )
 

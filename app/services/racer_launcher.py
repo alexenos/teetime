@@ -51,7 +51,7 @@ def _access_token() -> str:
     """A current OAuth token for the Cloud Run Admin API. Blocking."""
     global _credentials
     if _credentials is None:
-        _credentials, _ = google.auth.default(scopes=_SCOPES)  # type: ignore[no-untyped-call]
+        _credentials, _ = google.auth.default(scopes=_SCOPES)
     if not _credentials.valid:
         _credentials.refresh(GoogleAuthRequest())  # type: ignore[no-untyped-call]
     token = _credentials.token
@@ -117,8 +117,7 @@ async def start_adhoc_execution(booking_ids: list[str]) -> str:
 
     if response.status_code != 200:
         raise RacerLaunchError(
-            f"Cloud Run refused to start {job}: HTTP {response.status_code} "
-            f"{response.text[:200]}"
+            f"Cloud Run refused to start {job}: HTTP {response.status_code} {response.text[:200]}"
         )
 
     try:

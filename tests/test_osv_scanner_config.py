@@ -39,9 +39,9 @@ def test_every_exception_has_an_id_a_reason_and_an_expiry() -> None:
         until = entry.get("effectiveUntil")
         # datetime subclasses date, so a TOML datetime would pass a bare date check
         # and then fail the comparison below with a TypeError instead of this message.
-        assert isinstance(until, dt.date) and not isinstance(
-            until, dt.datetime
-        ), f"{entry.get('id')}: effectiveUntil must be a TOML date (YYYY-MM-DD)"
+        assert isinstance(until, dt.date) and not isinstance(until, dt.datetime), (
+            f"{entry.get('id')}: effectiveUntil must be a TOML date (YYYY-MM-DD)"
+        )
 
 
 def test_no_exception_uses_the_deprecated_ignore_until() -> None:
