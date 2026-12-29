@@ -61,9 +61,9 @@ def _workflow_versions() -> set[str]:
     versions: set[str] = set()
     for label, step, job in steps:
         version = _resolve(str(step.get("with", {}).get("version", "")), job["_env"])
-        assert re.fullmatch(
-            r"\d+\.\d+\.\d+", version
-        ), f"{label} installs poetry without an exact version: {version!r}"
+        assert re.fullmatch(r"\d+\.\d+\.\d+", version), (
+            f"{label} installs poetry without an exact version: {version!r}"
+        )
         versions.add(version)
     return versions
 

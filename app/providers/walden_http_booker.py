@@ -1520,7 +1520,7 @@ class DirectHttpBooker:
                 result.booked_slot_time = slot_time
                 if attempt > 1:
                     logger.info(
-                        "DIRECT_HTTP: Reserve accepted for %s on attempt %d after %dms " "(%s)",
+                        "DIRECT_HTTP: Reserve accepted for %s on attempt %d after %dms (%s)",
                         slot_time.strftime("%I:%M %p") if slot_time else "the staged slot",
                         attempt,
                         int((time_module.perf_counter() - started) * 1000),
