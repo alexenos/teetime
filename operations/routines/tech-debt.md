@@ -10,6 +10,12 @@ It reviews and merges Dependabot PRs under a bounded exception granted by the
 maintainer on 2026-11-17 (§ Tuesday: Dependabot PRs). The Saturday run is
 unchanged.
 
+**Saturday filing rules reworked 2026-12-29** (§ The issue budget): at most 3 new
+issues a run instead of 15, nothing filed for low-value findings in the sensitive
+areas, one fix PR may close up to 3 related issues, and the summary no longer
+re-lists every open issue. Live only once § The prompt is pasted into the trigger
+(§ Deploying it, step 13).
+
 | | |
 |---|---|
 | **Trigger** | Saturday: weekly, `CRON_TZ=America/Chicago 0 4 * * 6` (04:00 CT all year). It was `0 9 * * 6` UTC until the maintainer changed it on 2026-10-30, read from the triggers API on 2026-11-17. Tuesday: weekly, `CRON_TZ=America/Chicago 0 13 * * 2` (13:00 CT), a second trigger |
@@ -28,10 +34,12 @@ section.
 
 Three jobs in one run, in order.
 
-1. **Scan.** Look for new debt in the categories below and file one GitHub issue
-   per finding that is not already filed.
+1. **Scan.** Look for new debt in the categories below and file a GitHub issue
+   for the findings that are not already filed, within the budget in § The issue
+   budget: at most 3 a run, the ones that matter most first.
 2. **Fix.** Look at every open tech-debt issue, not only the ones the scan just
-   filed, choose one, and open one PR that fixes it.
+   filed, choose one (or up to 3 closely related ones), and open one PR that
+   fixes it.
 3. **Review.** Trigger CodeRabbit on that PR and work through what it says, so the
    PR reaches the maintainer already reviewed. The maintainer then reviews and
    merges. The Routine does neither of those last two.
@@ -74,11 +82,11 @@ A finding must carry the command or comparison that produced it.
 | `td:todo` | `TODO`, `FIXME`, `XXX`, `HACK` comments, cross-referenced against open issues; one that cites a closed issue is stale |
 | `td:test-health` | skipped, xfail or conditionally skipped tests; tests with sleeps or time dependence; tests that touch real network or Chrome without the existing gating. Coverage gaps are `td:coverage`, not this category |
 | `td:dead-code` | unused functions, classes and imports (`poetry run vulture`, or a grep that shows no references), terraform variables never referenced, config flags with no reader. Vulture scans `app/` only, so a function called only from `tests/` is reported; that is a finding (production code kept alive by tests), stated as such in the issue. Every hit is a candidate until a grep for callers has been read. If the command is not found, run `poetry install --no-root` once; if it still is not found, use the grep and say so in the ledger note |
-| `td:coverage` | code a unit test could cover and does not (#11). Source: the `coverage` artifact (`coverage.json`) of the latest green `Tests` run on `main`: the files with the most uncovered code, ranked by `summary.missing_lines + summary.missing_branches`, not by percentage, so no threshold is invented. File at most 3 per run. A finding names the file, the enclosing function or method (the fingerprint identifier, no line numbers), the uncovered line ranges from `files[<path>].missing_lines`, what that code does, and the test that would cover it. Not a finding: `__main__.py` entrypoints and code only the 06:28 CT race, the lifespan or the observer runs against a live club, Chrome or network, which no unit test reaches. A file on a retiring feature is counted and skipped as § Debt is worked only on active features says, not dropped. Coverage never proves dead code on its own: uncovered lines with no callers, by vulture or grep, are filed as `td:dead-code` and cite the coverage as corroboration. The fix is tests only, with no `app/` change; the PR then also writes the value CI prints to `operations/coverage-ratchet.txt` (see "The coverage ratchet"). If the artifact cannot be fetched, run `poetry run pytest --cov --cov-report=json:coverage.json -q` in the session, say in the issue that Chrome tests are skipped there so the figures read lower than CI, and never derive the ratchet value from a local run. If neither is possible, the category is `ran: false, reason: "no_coverage_data"`, skipped and not failed |
+| `td:coverage` | code a unit test could cover and does not (#11). Source: the `coverage` artifact (`coverage.json`) of the latest green `Tests` run on `main`: the files with the most uncovered code, ranked by `summary.missing_lines + summary.missing_branches`, not by percentage, so no threshold is invented. At most 1 filed per run (§ The issue budget). A finding names the file, the enclosing function or method (the fingerprint identifier, no line numbers), the uncovered line ranges from `files[<path>].missing_lines`, what that code does, and the test that would cover it. Not a finding: `__main__.py` entrypoints and code only the 06:28 CT race, the lifespan or the observer runs against a live club, Chrome or network, which no unit test reaches. A file on a retiring feature is counted and skipped as § Debt is worked only on active features says, not dropped. Coverage never proves dead code on its own: uncovered lines with no callers, by vulture or grep, are filed as `td:dead-code` and cite the coverage as corroboration. The fix is tests only, with no `app/` change; the PR then also writes the value CI prints to `operations/coverage-ratchet.txt` (see "The coverage ratchet"). If the artifact cannot be fetched, run `poetry run pytest --cov --cov-report=json:coverage.json -q` in the session, say in the issue that Chrome tests are skipped there so the figures read lower than CI, and never derive the ratchet value from a local run. If neither is possible, the category is `ran: false, reason: "no_coverage_data"`, skipped and not failed |
 | `td:docs-drift` | a claim in `CLAUDE.md`, `operations/` or `.claude/skills/` that the code or the repository contradicts: a Routine marked "not deployed" that has a trigger ID, a path or function that no longer exists, a count that no longer matches |
 | `td:duplication` | logic copied between modules, above all between the racer and the observer, which the maintainer has already said must share the booking path rather than fork it |
 | `td:legacy-feature` | code that exists for a feature that is old, replaced, or never finished. **Judged against the feature manifest, not guessed**; see below |
-| `td:code-quality` | code that is hard to read or wasteful, found by a measurable signal: ruff complexity and length rules, deep nesting, repeated I/O in a loop, a function whose docstring and body disagree. **Lowest priority.** At most 3 filed per run |
+| `td:code-quality` | code that is hard to read or wasteful, found by a measurable signal: ruff complexity and length rules, deep nesting, repeated I/O in a loop, a function whose docstring and body disagree. **Lowest priority.** At most 1 filed per run (§ The issue budget) |
 
 `td:code-quality` is the one category where the signal is partly judgment, so it
 is fenced: a finding must name the measurable thing (a complexity score, a nesting
@@ -120,9 +128,9 @@ decision. Were the file absent, the category would record
 `ran: false, reason: "no_manifest"` and be skipped. That is **not** a failed check and does not make the run `ok: false`.
 
 Candidates the maintainer may want to classify first, from the file names alone.
-These are hypotheses, not findings: the Discord provider and gateway, the Twilio
-and SMS paths, the Gemini service, and the browser-driven `walden_provider`
-alongside the HTTP booker.
+These are hypotheses, not findings: the Discord provider and gateway, the Gemini
+service, and the browser-driven `walden_provider` alongside the HTTP booker. (The
+Twilio and SMS paths were on this list until #532 and #530 removed them.)
 
 ### Debt is worked only on active features
 
@@ -205,18 +213,79 @@ ledger row records, per category, whether the check ran, how many files it
 covered, and how many findings it produced before dedup. `0` with
 `files_covered: 0` is a failed check, and the run is `ok: false`.
 
+## The issue budget
+
+**Proposed 2026-12-29** after the maintainer asked to cut the Routine's noise. Live
+once the prompt is pasted (§ Deploying it, step 13).
+
+**Why, established from GitHub on 2026-12-29.** Between 2026-10-10 and 2026-12-29,
+83 `tech-debt` issues were filed and 41 closed; 44 are open. Over the last four
+weeks it was 16 filed and 7 closed. The PRs are not the problem: all 27 PRs
+labelled `tech-debt` merged and none was closed unmerged. The issues are. 16 of the
+44 open sit in the sensitive areas (§ Choosing what to fix), by a reading of
+each issue's location against that list; most of them are dead
+code in the booking modules filed in October, which the fix step deprioritizes
+and has never picked. The 2026-12-26 run filed 5 and re-listed the open ones in
+its summary, so most of what reached the maintainer was work, not news.
+
+**Not established:** that the numbers below are right. They are first guesses,
+like the 15 they replace; revisit after four runs using the ledger's `deferred`
+and `skipped_sensitive` counts.
+
+The rules, applied in Step 3 after the retiring-feature filter and the fingerprint
+dedup, so only genuinely new findings reach them:
+
+1. **At most 3 new issues per run** (was 15). Within the 3, at most 1
+   `td:coverage` and 1 `td:code-quality`.
+2. **Backlog ceiling of 30.** When 30 or more `tech-debt` issues are open at the
+   start of the run, file at most 1, and only a behavior signal (rank 1 below).
+   The pile has to shrink before it grows again.
+3. **Not filed at all, only counted:** a `td:dead-code`, `td:lint-suppression` or
+   `td:code-quality` finding inside a sensitive area, unless it is a behavior
+   signal. It is counted per category as `skipped_sensitive`. The maintainer has
+   said those areas should not be changed soon, and an issue the fix step will
+   not pick is a standing item on the maintainer's list with no way off it.
+   `td:coverage` is exempt, because its fix is tests only and does not redeploy;
+   so are `td:test-health`, `td:duplication` and `td:docs-drift`.
+4. **Ranking** decides which findings get the budget:
+   1. **Behavior signal:** code that disagrees with its own comment, docstring or
+      test (a test that asserts something the code does not do, a comment that
+      describes behavior the body lacks), or `td:docs-drift` in `CLAUDE.md`,
+      `operations/routines/`, `operations/features.md` or `.claude/skills/`,
+      which sessions act on.
+   2. **Closable in one PR:** outside the sensitive areas and verifiable by the
+      tests, ruff and mypy. Among these, a fix whose every file is in the Cloud
+      Build `ignored_files` list first, because merging it does not redeploy.
+   3. **Everything else.**
+
+   Within a rank: `td:duplication` (racer and observer), `td:test-health`,
+   `td:docs-drift`, `td:coverage`, `td:dead-code`, `td:lint-suppression`,
+   `td:code-quality`; then the most clearly supported first.
+5. **Deferred, not lost.** A finding that passes the filters but misses the budget
+   is counted per category as `deferred` and not filed. The Routine has no memory,
+   so the next run finds it again and it competes again. A deferred count that
+   stays high for weeks is the signal to change a category, not to raise the
+   budget.
+6. **Mechanical findings are grouped.** Unused suppression markers that a tool
+   confirms (ruff `RUF100`, mypy `unused-ignore`) are one issue per run, all files
+   together, never one per file.
+
+Filing nothing is still a valid outcome, and the budget is a ceiling, not a target.
+
 ## Choosing what to fix
 
 The Routine considers all open issues labelled `tech-debt`, excluding `wontfix`,
 `td:blocked`, any that already has an open fix PR, and any on a retiring feature
-(item 4). It picks one and states why
-in a comment on the issue before touching code.
+(item 4). It picks one, or a group under item 6, and states why in a comment on
+each chosen issue before touching code.
 
 **First version of the rule, to be refined:**
 
 1. Prefer a finding that is small, self-contained and verifiable by the existing
    test suite, ruff and mypy.
-2. Among those, oldest first, so the backlog does not only grow.
+2. Among those, a fix whose merge does not redeploy first (every changed file in
+   the Cloud Build `ignored_files` list, read fresh from `terraform/main.tf`),
+   then oldest first, so the backlog does not only grow.
 3. `td:code-quality` goes last: take one only when nothing else is eligible.
    `td:legacy-feature` is eligible only for a `removable` feature.
 4. **Only active features.** An issue on a retiring feature is not eligible
@@ -226,6 +295,14 @@ in a comment on the issue before touching code.
 5. **Deprioritize, but do not forbid,** anything in the sensitive areas below.
    Skip one only if an alternative exists; if nothing else is open, it may be
    chosen, and the PR says so.
+6. **Up to 3 related issues in one PR** (added 2026-12-29). The chosen issue may
+   bring along at most 2 more open, eligible issues that share its category and
+   whose fixes touch the same files or the same kind of file (tests only, docs
+   only), none in a sensitive area. Six such batches have already
+   merged (#419, #477, #479, #482, #483, #485). The PR carries a
+   `Closes #<n>` line for each, the branch is named for the first, and the
+   ledger lists all of them in `fix.closes`. Never batch across categories or to
+   make a PR look bigger; a single issue is the default.
 
 The maintainer has said these should not be fixed soon, and nothing is formally
 off-limits:
@@ -397,8 +474,10 @@ read the week in one place without opening every issue. Nothing about it is
 posted to the repository; the findings themselves live in their own issues, which
 stay the source of truth, and the ledger holds counts only.
 
-Every issue the run created or found is one line: the title as a link to the
-issue, a dash, and one sentence saying what it is.
+Every issue the run created is one line: the title as a link to the issue, a
+dash, and one sentence saying what it is. Issues that were already open are a
+count, not a list (changed 2026-12-29): re-listing them every week put the same
+lines in front of the maintainer each Saturday and buried the new ones.
 
 ```markdown
 Tech debt scan 2026-10-10
@@ -407,15 +486,16 @@ New this week (2)
 - [Remove unused noqa on parse_slots](https://github.com/OWNER/REPO/issues/1) - The suppression no longer silences anything, so it can be deleted.
 - [Skipped test for the retired SMS path](https://github.com/OWNER/REPO/issues/2) - A test has been skipped since the SMS flow was replaced and asserts nothing.
 
-Found again, still open (1)
-- [Duplicate login retry in racer and observer](https://github.com/OWNER/REPO/issues/3) - The same retry loop is copied in two modules.
+Not filed: 4 deferred past the budget (dead-code 3, coverage 1), 6 in sensitive areas (dead-code 5, code-quality 1).
+Still open: 31, oldest #292 (2026-10-10). 1 more found again this week.
 
-Fix this week: [PR](https://github.com/OWNER/REPO/pull/4) for issue 3, risk low, merge does not redeploy, CodeRabbit reviewed it.
+Fix this week: [PR](https://github.com/OWNER/REPO/pull/4) for issues 3 and 5, risk low, merge does not redeploy, CodeRabbit reviewed it.
 Skipped checks: legacy-feature (no manifest).
 ```
 
-The URLs are placeholders. One line per issue; one sentence, not a paragraph.
-"Found again" means the scan re-detected a finding whose issue is already open. A
+The URLs are placeholders. One line per new issue; one sentence, not a paragraph.
+The "Not filed" line is omitted when both counts are zero. "Found again" counts
+findings the scan re-detected whose issue is already open; they are not listed. A
 week with nothing says `Nothing new, nothing open to fix.` rather than printing
 nothing. The summary uses labels, never names, even though it is not public: it
 is still written into a transcript.
@@ -463,13 +543,15 @@ established; check how `--artifacts` reads a directory before relying on it.
    are merged, closed unmerged, or open, cumulatively. The Routine has no memory of
    the last run, so a reader diffs consecutive rows for the week's change. This is
    the quality measure and costs one list call.
-4. **Scan.** Run each category's checks. File an issue per new finding, after the
-   name check, except a finding on a retiring feature, which every category but
-   `td:legacy-feature` counts as `skipped_retiring` instead. Record per-category coverage.
-5. **Fix.** Apply the cap. If clear, choose an issue by the rule above, comment
-   the choice, create a branch `tech-debt/<issue number>-<slug>`, make the change,
+4. **Scan.** Run each category's checks. Drop a finding on a retiring feature,
+   which every category but `td:legacy-feature` counts as `skipped_retiring`, and
+   one already filed. Apply § The issue budget to the rest: file at most 3, after
+   the name check, and count the others as `skipped_sensitive` or `deferred`.
+   Record per-category coverage.
+5. **Fix.** Apply the cap. If clear, choose an issue (or a group under item 6)
+   by the rule above, comment the choice on each, create a branch `tech-debt/<issue number>-<slug>`, make the change,
    run the pre-push command, run the name check over the PR text and commit
-   message, push, open the PR with `Closes #<n>` and the risk and verification
+   message, push, open the PR with a `Closes #<n>` line per issue and the risk and verification
    sections. Label it `tech-debt`.
 6. **Review.** Trigger CodeRabbit on the PR, within the budget above. Judge and
    answer each finding, push fixes, and re-trigger once. Update the PR
@@ -503,11 +585,13 @@ not real runs.
 {"date":"2026-10-10","routine":"tech-debt","ok":true,
  "scan":{
    "categories":{
-     "lint-suppression":{"ran":true,"files_covered":84,"found":6,"filed":2},
+     "lint-suppression":{"ran":true,"files_covered":84,"found":6,"filed":1,
+                         "skipped_sensitive":3,"deferred":1},
      "todo":{"ran":true,"files_covered":84,"found":9,"filed":1,"skipped_retiring":2},
      "legacy-feature":{"ran":false,"reason":"no_manifest"}},
-   "filed_total":3,"open_backlog":14},
- "fix":{"issue":301,"pr":302,"skipped":null,
+   "filed_total":2,"open_backlog":15,
+   "budget":{"limit":3,"open_at_start":13,"ceiling":30,"over_ceiling":false}},
+ "fix":{"issue":301,"closes":[301],"pr":302,"skipped":null,
         "sensitive_area":false,"open_prs_at_start":1},
  "review":{"requested":true,"rounds":1,"outcome":"reviewed",
            "findings":4,"fixed":2,"filed":1,"declined":1,
@@ -519,7 +603,13 @@ not real runs.
 `ok: true`, and so is a run that fixed nothing because nothing was eligible. A
 category with `ran: false` and `reason: "no_manifest"` or `"no_coverage_data"` is skipped, not failed. A
 category may also carry `skipped_retiring`: the findings it did not file because
-they are on a retiring feature, counted in `found` and not in `filed`. A
+they are on a retiring feature, counted in `found` and not in `filed`. From
+2026-12-29 it may also carry `skipped_sensitive` and `deferred` (§ The issue
+budget), likewise counted in `found` and not in `filed`; `found` minus the three
+skip counts minus `filed` is what dedup removed. `scan.budget` records the limit
+the run applied and whether the backlog ceiling cut it to 1. `fix.closes` lists
+every issue the PR closes; `fix.issue` stays the first, for older readers. Rows
+before 2026-12-29 have none of these fields. A
 run whose check covered zero files, whose name check could not run,
 or whose PR failed its own pre-push command and was opened anyway is `ok: false`
 with a note. `fix.skipped` is `null` when a fix was opened, otherwise one of
@@ -545,7 +635,7 @@ The schema belongs in `operations/ledger/README.md` beside the others, with a
 Notify the maintainer every run, since a weekly cadence makes silence ambiguous.
 One or two sentences, no markdown, labels not names. For example:
 
-- `Tech debt - 3 new issues filed, 14 open. Fix PR #302 opened for #301, CodeRabbit reviewed it and 2 of 4 findings were fixed, touches docs only, merge does not redeploy.`
+- `Tech debt - 3 new issues filed, 5 more deferred, 14 open. Fix PR #302 opened for #301, CodeRabbit reviewed it and 2 of 4 findings were fixed, touches docs only, merge does not redeploy.`
 - `Tech debt - 2 new issues filed. No fix: 3 PRs already open.`
 - `Tech debt - fix PR #302 opened, touches app code, merge redeploys, CodeRabbit rate limited so not reviewed.`
 
@@ -562,12 +652,12 @@ One or two sentences, no markdown, labels not names. For example:
   maintainer can always run `ship-pr` on the open PR.
 - **Selection is a first guess.** Oldest-first among small issues has no evidence
   behind it yet. Expect to rewrite it after a few weeks of closed-unmerged data.
-- **The category checks are unrun.** None of the commands above has been run
-  against this repository for this purpose. Number of existing suppressions, TODOs
-  and skipped tests is not established, so the first scan may file a large batch.
-  The prompt therefore caps filing at 15 issues per run, which is a first guess
-  chosen for that reason; the remainder is counted in the ledger note and filed on
-  later runs.
+- **Filing volume.** The first runs filed against a cap of 15 per run, chosen
+  before any check had run here. By 2026-12-29 that had produced more open issues
+  than the fix step and the maintainer could close (§ The issue budget), and the
+  cap became 3 with a backlog ceiling of 30. Whether 3 and 30 are right is not
+  established; the ledger's `deferred` and `skipped_sensitive` counts are the
+  evidence to revisit them with.
 - **Label creation.** The labels do not exist yet. The Routine creates any that are
   missing at the start of each run (Step 1 of the prompt), so no manual step is
   needed, but it makes the first run's GitHub write access the first thing tested.
@@ -787,8 +877,9 @@ gh pr merge <N> --squash --match-head-commit <full-head-sha>
 Then confirm the deploy exactly as ship-pr §9 "After a merge that builds" does:
 find the build by the merge commit, read its `Apply complete` line and final
 status, then read what Cloud Run is serving. A merge touching only
-`.github/workflows/` deploys too, until `.github/**` is in `ignored_files` (#454).
-Read the list fresh from `terraform/main.tf`.
+`.github/workflows/` does not deploy: `.github/**` has been in `ignored_files`
+since #480 applied on 2026-11-21 (#454, #508). Read the list fresh from
+`terraform/main.tf`, because it changes.
 
 **If the deploy did not succeed**, or an older image is serving, notify at once
 that `main` may hold code that is not deployed. **Do not revert.** A revert is a
@@ -903,7 +994,7 @@ prompt, below.
 ```
 You are running the weekly tech-debt Routine for the TeeTime booking bot. You start with zero context; everything you need is in this repo. Read operations/routines/tech-debt.md first: it is the specification, and it governs where this prompt is silent. If that file does not exist, write the ledger row with ok false and the note spec missing, notify, and stop.
 
-You find tech debt, record each finding as a GitHub issue, and fix one open issue per week by opening a pull request. You never merge anything, ever. The maintainer reviews and merges. You are not authorized to push to main, to merge your own PR, or to close an issue you did not file.
+You find tech debt, record the findings that matter most as GitHub issues within a small weekly budget, and fix one open issue per week, or up to three closely related ones, by opening a pull request. You never merge anything, ever. The maintainer reviews and merges. You are not authorized to push to main, to merge your own PR, or to close an issue you did not file.
 
 GitHub is the source of truth for findings. The ledger is run metadata only.
 
@@ -915,13 +1006,13 @@ Step 1 - set up. Get today's date with TZ=America/Chicago date. Run bash scripts
 
 Step 2 - read the backlog. List every issue labelled tech-debt, open and closed, with bodies, and extract the fingerprint from each body. Use no date window: a wontfix closed long ago must still suppress a refile. This is your dedup set and your fix pool. Then list PRs labelled tech-debt and count, cumulatively, how many are merged, closed without merging, or open.
 
-Step 3 - scan. For each category in the spec, run its checks and record how many files each covered and how many findings it produced. A check that covered zero files failed; say so and mark the run ok false. Read operations/features.md first. A finding is on a retiring feature when its location is inside the paths of a feature-table row whose Status is deprecated or removable and whose Decided cell is dated rather than proposed, or of any row in the Removed table; where a row names only part of a shared file, only that part counts. In every category except td:legacy-feature, a finding on a retiring feature is counted as skipped_retiring for that category in the ledger and goes no further: do this before the fingerprint comparison, so it is counted whether or not an issue for it is already open. If the manifest does not exist, nothing is on a retiring feature and the other categories go on as usual; for td:legacy-feature, record ran false with reason no_manifest and skip the category; that is not a failure. For each remaining finding compute its fingerprint, category:path:identifier with no line number, and compare it with the fingerprints from Step 2. Skip it if the matching issue is open, or closed wontfix. If the matching issue is closed as completed and the finding is still present, file a new issue that links the old one. Otherwise file one issue, after the name check, with the tech-debt label and one td: category label. The body must give the location, the command or comparison that produced the finding, why it is debt, a suggested fix, which sensitive area it touches if any, what you verified and what you did not, and end with the fingerprint as an HTML comment. Never decide a feature is abandoned yourself: classify against the manifest, and state any no-callers observation as a hypothesis with the search that produced it. For td:code-quality, name the measurable signal and the concrete simpler form, and file at most 3 per run. Do not file more than 15 issues in one run; if there are more, file the 15 most clearly supported and say how many remain in the ledger note. Filing nothing is a valid outcome: do not invent findings to have something to report.
+Step 3 - scan. For each category in the spec, run its checks and record how many files each covered and how many findings it produced. A check that covered zero files failed; say so and mark the run ok false. Read operations/features.md first. A finding is on a retiring feature when its location is inside the paths of a feature-table row whose Status is deprecated or removable and whose Decided cell is dated rather than proposed, or of any row in the Removed table; where a row names only part of a shared file, only that part counts. In every category except td:legacy-feature, a finding on a retiring feature is counted as skipped_retiring for that category in the ledger and goes no further: do this before the fingerprint comparison, so it is counted whether or not an issue for it is already open. If the manifest does not exist, nothing is on a retiring feature and the other categories go on as usual; for td:legacy-feature, record ran false with reason no_manifest and skip the category; that is not a failure. For each remaining finding compute its fingerprint, category:path:identifier with no line number, and compare it with the fingerprints from Step 2. Skip it if the matching issue is open (count it as found again), or closed wontfix. If the matching issue is closed as completed and the finding is still present, it is a new finding that links the old one. Then apply the issue budget from the spec's section The issue budget to the new findings. First count the open tech-debt issues from Step 2: at 30 or more, the budget is 1 and only a behavior signal may use it; otherwise it is 3. Next, a td:dead-code, td:lint-suppression or td:code-quality finding inside a sensitive area the spec lists is not filed unless it is a behavior signal; count it as skipped_sensitive for its category. Rank what is left: first behavior signals (code that disagrees with its own comment, docstring or test, and td:docs-drift in CLAUDE.md, operations/routines/, operations/features.md or .claude/skills/), then findings the fix step could close in one PR outside the sensitive areas, a fix that would not redeploy first, then the rest; within a rank, duplication, test-health, docs-drift, coverage, dead-code, lint-suppression, code-quality, most clearly supported first. Group unused suppression markers that ruff RUF100 or mypy unused-ignore confirm into one finding. File from the top of the ranking until the budget is spent, with at most 1 td:coverage and at most 1 td:code-quality. Count every finding the budget leaves out as deferred for its category; do not file it, and do not record what it was, because the next run finds it again. For each finding you file, file one issue, after the name check, with the tech-debt label and one td: category label. The body must give the location, the command or comparison that produced the finding, why it is debt, a suggested fix, which sensitive area it touches if any, what you verified and what you did not, and end with the fingerprint as an HTML comment. Never decide a feature is abandoned yourself: classify against the manifest, and state any no-callers observation as a hypothesis with the search that produced it. For td:code-quality, name the measurable signal and the concrete simpler form. The budget is a ceiling, not a target: filing nothing is a valid outcome, and you must not invent findings or lower the bar to use it.
 
-Step 4 - fix, if clear. Count open PRs labelled tech-debt. If there are 3 or more, fix nothing and record skipped as cap. Otherwise consider every open tech-debt issue except those labelled wontfix or td:blocked, those that already have an open PR, and those on a retiring feature as Step 3 defines it, unless it is a td:legacy-feature issue for a feature the manifest marks removable. Never take an issue on a retiring feature to have something to fix. Prefer small, self-contained issues the existing tests, ruff and mypy can verify; among those, oldest first. Take a td:code-quality issue only if nothing else is eligible, and a td:legacy-feature issue only if the manifest marks the feature removable. If nothing is eligible, fix nothing and record skipped as no_candidate; do not open a PR to have something to show. Deprioritize issues in the sensitive areas the spec lists, but do not refuse them if nothing else is open, and say so in the PR. Comment on the chosen issue saying why you chose it. Make a branch named tech-debt/<issue number>-<short slug>, preserve behavior, and make the change.
+Step 4 - fix, if clear. Count open PRs labelled tech-debt. If there are 3 or more, fix nothing and record skipped as cap. Otherwise consider every open tech-debt issue except those labelled wontfix or td:blocked, those that already have an open PR, and those on a retiring feature as Step 3 defines it, unless it is a td:legacy-feature issue for a feature the manifest marks removable. Never take an issue on a retiring feature to have something to fix. Prefer small, self-contained issues the existing tests, ruff and mypy can verify; among those, one whose fix would not redeploy first (every changed file in the Cloud Build ignored_files list, read fresh from terraform/main.tf), then oldest first. Take a td:code-quality issue only if nothing else is eligible, and a td:legacy-feature issue only if the manifest marks the feature removable. If nothing is eligible, fix nothing and record skipped as no_candidate; do not open a PR to have something to show. Deprioritize issues in the sensitive areas the spec lists, but do not refuse them if nothing else is open, and say so in the PR. You may take up to 2 more open, eligible issues with the chosen one when they share its category and their fixes touch the same files or the same kind of file (tests only, docs only), and none is in a sensitive area; one issue is the default, and never batch across categories. Comment on each chosen issue saying why you chose it. Make a branch named tech-debt/<first issue number>-<short slug>, preserve behavior, and make the change.
 
 Run the full pre-push command and quote its result: poetry run pytest -q, poetry run ruff check ., poetry run ruff format --check ., poetry run mypy app, all of them. If any fails, do not open the PR; record skipped as check_failed. CI also fails the Check coverage ratchet step when the count of uncovered code is more than 5 above or below operations/coverage-ratchet.txt; Step 4a says what to do about that after the PR is open.
 
-Open a normal PR into main with the tech-debt label and Closes #<n>. The first section of the body is Risk, stating: the files and whether any is a sensitive area; whether merging redeploys the service or applies terraform, determined by comparing the changed paths with the Cloud Build ignored_files list, read fresh from terraform/main.tf rather than recalled, where a change whose every file matches the list does neither and any file outside it does both; whether anything the 06:28 CT race executes changed and what to watch on the next race morning; and whether behavior changed. Then a Review section (filled in at Step 4b), then Verified and Not verified, kept separate. Say what the tests do and do not cover for the changed code. The project has no local way to exercise booking, so do not imply a green suite establishes booking behavior.
+Open a normal PR into main with the tech-debt label and one Closes #<n> line for each chosen issue. The first section of the body is Risk, stating: the files and whether any is a sensitive area; whether merging redeploys the service or applies terraform, determined by comparing the changed paths with the Cloud Build ignored_files list, read fresh from terraform/main.tf rather than recalled, where a change whose every file matches the list does neither and any file outside it does both; whether anything the 06:28 CT race executes changed and what to watch on the next race morning; and whether behavior changed. Then a Review section (filled in at Step 4b), then Verified and Not verified, kept separate. Say what the tests do and do not cover for the changed code. The project has no local way to exercise booking, so do not imply a green suite establishes booking behavior.
 
 Step 4a - coverage ratchet. Opening the PR starts its Tests run; the workflow does not run on a branch push alone, so do this only after the PR is open. Wait for the PR's Tests run. Read its `coverage` artifact to check the lines this change touches; if it is unavailable, say in the PR's Not verified section that changed-line coverage was not verified. If its Check coverage ratchet step fails with "fewer than the ratchet", write the value it prints to operations/coverage-ratchet.txt and push. If it fails with "more than the ratchet", do not write the file: add tests for the new or changed code and push. Never compute that value from a local run.
 
@@ -935,9 +1026,9 @@ Run the full pre-push command before every push. After pushing fixes, re-trigger
 
 Step 5 - ledger row, then notification, then summary.
 
- The schema is in the spec. ok describes the run: a run that scanned honestly and found nothing is ok true; a failed check, a name check that could not run, or any problem is ok false with a note. Then push a notification of one or two sentences, no markdown, using labels not names: how many issues were filed, how many are open, and either the fix PR number with whether merging redeploys and whether CodeRabbit reviewed it, or why nothing was fixed.
+ The schema is in the spec. ok describes the run: a run that scanned honestly and found nothing is ok true; a failed check, a name check that could not run, or any problem is ok false with a note. Then push a notification of one or two sentences, no markdown, using labels not names: how many issues were filed, how many were deferred or skipped as sensitive, how many are open, and either the fix PR number with whether merging redeploys and whether CodeRabbit reviewed it, or why nothing was fixed.
 
-Last, as the final message of this session, print the summary: a heading with the date, then New this week and Found again, still open, each issue on one line as the title linked to the issue followed by a dash and one sentence saying what it is, then one line for the fix PR with its risk, or why there is none, then any category that was skipped and why. If there is nothing, print Nothing new, nothing open to fix. Do not post the summary to GitHub. Use labels, never names.
+Last, as the final message of this session, print the summary: a heading with the date, then New this week, each new issue on one line as the title linked to the issue followed by a dash and one sentence saying what it is; then one Not filed line with the deferred and skipped_sensitive counts by category, left out when both are zero; then one Still open line with the count, the oldest open issue and its date, and how many were found again. Do not list the issues that were already open. Then one line for the fix PR with the issues it closes and its risk, or why there is none, then any category that was skipped and why. If there is nothing, print Nothing new, nothing open to fix. Do not post the summary to GitHub. Use labels, never names.
 ```
 
 ## The Tuesday prompt
@@ -999,6 +1090,7 @@ before the first scheduled fire, Saturday 2026-10-10 04:00 CDT (09:00Z).**
 | 10 | Watch the first run, Saturday 2026-10-10 at 04:00 CDT. It is the first test of: GitHub write access, the 15-issue cap, the name check, the session summary, and whether a Routine session can schedule a wake-up for a CodeRabbit retry | **You** (Claude can review the result) |
 | 11 | After the 2026-11-29 rule (§ Debt is worked only on active features) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file. The prompt contains no paired asterisks | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt's Step 3 and Step 4 do not state the rule. The run reads this file first, and the prompt says the spec governs where the prompt is silent, but Step 4 lists its exclusions explicitly, so whether a run applies the rule before the paste is not established |
 | 12 | After the 2026-12-29 change to Step 4b (re-trigger after a fix push without waiting for a quota hour) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt still skips the second round unless it can schedule a wake-up |
+| 13 | After the 2026-12-29 issue budget (§ The issue budget) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file. One paste covers step 12 too, because § The prompt carries both changes. A copy of the prompt for pasting is kept outside the repository by the session that wrote it | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt still files up to 15 issues and re-lists the open ones; the run reads this file first, but Step 3 states the old cap explicitly, so whether a run applies the new budget before the paste is not established |
 
 ### Deploying the Tuesday run
 
