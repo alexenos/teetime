@@ -10,7 +10,7 @@ holds rows for 2026-10-24, 2026-10-31 and 2026-11-07.
 
 | | |
 |---|---|
-| **Trigger** | weekly, Saturday 08:00 CT: `CRON_TZ=America/Chicago 0 8 * * 6`. The same day as tech debt but four hours later before 2026-11-01 and five hours later after it (tech debt's UTC cron moves from 04:00 CDT to 03:00 CST), so the two do not compete for the hourly CodeRabbit allowance, and well clear of the 06:28 CT job. The cron is in Chicago time, so it has no DST shift |
+| **Trigger** | weekly, Saturday 08:00 CT: `CRON_TZ=America/Chicago 0 8 * * 6`. The same day as tech debt but four hours later before 2026-11-01 and five hours later after it (tech debt's UTC cron moves from 04:00 CDT to 03:00 CST), so the two do not compete for CodeRabbit reviews if it is rate limiting, and well clear of the 06:28 CT job. The cron is in Chicago time, so it has no DST shift |
 | **Deployed as** | a Routine, "TeeTime Feature Dev", `trig_01T9XfV5N4evsjd82TkKpS3f`, in the same environment as the tech-debt and scoreboard Routines (`env_01MDpUqqDJRTVhqkh1hnrxgK`), repository `alexenos/teetime`, model `claude-opus-5-5`, Auto-fix on |
 | **Runs as** | a new Claude Code session per firing, with no prior context |
 | **Authorization** | reads the repository and GitHub. Comments on issues. Pushes one branch and opens one PR per run. Writes one ledger object to GCS. **Never merges.** |
