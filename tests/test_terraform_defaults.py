@@ -204,9 +204,10 @@ def test_nothing_deployed_reads_dot_github() -> None:
     or the build ever used a file under ``.github/``, that change would land on
     ``main`` and not on the live service.
     """
-    # The directory, not any ".github": the setup form links the Privacy Policy
-    # at alexenos.github.io, which is a web address, not a file in the image.
-    dot_github = re.compile(r"(?<![\w-])\.github\b(?!\.io)")
+    # Any ".github" except the Pages host: the setup form links the Privacy
+    # Policy at alexenos.github.io, a web address, not a file in the image.
+    # Kept broad otherwise, so a built path like "%s.github/..." still fails.
+    dot_github = re.compile(r"\.github(?!\.io)")
     offenders = [
         str(path.relative_to(_REPO))
         for path in (_REPO / "app").rglob("*.py")
