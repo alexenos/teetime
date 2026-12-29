@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # Privacy Policy
 
-**Last updated: December 27, 2026**
+**Last updated: December 28, 2026**
 
 TeeTime Bot is a private, invitation-only Telegram bot that books golf tee times
 at Northgate Country Club for members of a small group, each under their own
@@ -25,7 +25,7 @@ admin ask the bot to book on your behalf.
 **Your Walden login**
 - Your Walden member number and password, which you enter yourself in the bot's
   setup form. The bot uses them only to log in to Walden as you and book the
-  tee times you ask for.
+  tee times you ask for, or that the group's admin asks for on your behalf.
 - When Walden last accepted the login.
 
 **Your bookings and conversations**

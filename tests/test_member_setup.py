@@ -217,6 +217,10 @@ class TestCommands:
         reply = await handle_command("start", "setup", str(MEMBER), True, "teetimebot")
         assert reply.open_form is True
         assert "never a chat message" in reply.text
+        # #598: no claim that nobody else can see the login. docs/privacy.md
+        # says who could read it.
+        assert "nobody else sees it" not in reply.text
+        assert "I never show it to anyone" in reply.text
 
     async def test_start_when_already_connected(self, test_db: None) -> None:
         await credential_service.set_credentials(str(MEMBER), LOGIN, PASSWORD)
@@ -637,6 +641,15 @@ class TestSetupPage:
         assert '<button id="reveal" type="button" aria-label="Show password"' in html
         assert 'aria-pressed="false"' in html
         assert "onclick" not in html  # the CSP allows no inline handlers
+
+    def test_makes_no_promise_the_privacy_policy_does_not(self, client: TestClient) -> None:
+        # #598: the form defers to the Privacy Policy on who could read a
+        # login, and its consent box covers bookings the admin asks for, which
+        # its own bullet list says the admin can make.
+        html = client.get("/onboarding/walden").text
+        assert "never sees it" not in html
+        assert 'href="https://alexenos.github.io/teetime/privacy/"' in html
+        assert "the bot's admin asks for on my behalf" in html
 
     def test_neither_field_is_autocorrected(self, client: TestClient) -> None:
         # Once revealed the password is a text field, which iOS would otherwise
