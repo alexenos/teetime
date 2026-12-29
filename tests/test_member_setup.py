@@ -220,6 +220,7 @@ class TestCommands:
         # #598: no claim that nobody else can see the login. docs/privacy.md
         # says who could read it.
         assert "nobody else sees it" not in reply.text
+        assert "I never show it to anyone" in reply.text
 
     async def test_start_when_already_connected(self, test_db: None) -> None:
         await credential_service.set_credentials(str(MEMBER), LOGIN, PASSWORD)

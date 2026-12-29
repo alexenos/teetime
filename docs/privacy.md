@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # Privacy Policy
 
-**Last updated: December 27, 2026**
+**Last updated: December 28, 2026**
 
 TeeTime Bot is a private, invitation-only Telegram bot that books golf tee times
 at Northgate Country Club for members of a small group, each under their own
