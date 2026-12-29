@@ -26,9 +26,10 @@ file outside the paths the Cloud Build trigger ignores (`operations/`, `docs/`,
 A PR that touches only those paths does not deploy and does not bump.
 That covers the race report and scoreboard Routines, which never bump.
 
-**Exception: Dependabot PRs do not bump.** The tech-debt Routine's Tuesday run
-merges them as Dependabot opened them (`operations/routines/tech-debt.md`), and
-pushing a bump onto one would change the PR it reviewed. A Dependabot merge
+**Exception: Dependabot PRs do not bump.** The `Dependabot merge` workflow, or
+the maintainer, merges them as Dependabot opened them
+(`scripts/dependabot_merge.py`), and pushing a bump onto one would change the PR
+its checks ran on, and make Dependabot stop updating it. A Dependabot merge
 still redeploys, under the unchanged version, so one version can name more than
 one deployed build. The image tag is the commit sha (`cloudbuild.yaml`); use it
 when the exact build matters.

@@ -40,11 +40,11 @@ file under `race-reports/`, bounded in `routines/race-report.md`) and the
 scoreboard (`docs/scoreboard.json` and `docs/scoreboard.html`, bounded in
 `routines/scoreboard.md`). The others never merge their own: tech debt and
 feature dev open PRs for the maintainer, and cost commits nothing
-(`routines/cost.md`). Tech debt's Tuesday run, deployed 2026-11-17, may
-merge one Dependabot PR a week. It is limited to `poetry.lock`, `pyproject.toml`
-and workflow paths and no majors, and gated on Claude's review of the head
-(CodeRabbit's findings count only if it reviews, which it does not for a bot without a seat) plus green
-checks (`routines/tech-debt.md`, Tuesday: Dependabot PRs).
+(`routines/cost.md`). Tech debt's Tuesday run reports on Dependabot and merges
+nothing since the 2026-12-29 rework (`routines/tech-debt.md`, Tuesday: Dependabot
+report). One Dependabot PR a week is merged by the `Dependabot merge` workflow,
+not a Routine: `dev-tools` or `runtime-patch` groups only, `poetry.lock` and
+`pyproject.toml` only, every check green (`scripts/dependabot_merge.py`).
 
 ## Two constraints
 
