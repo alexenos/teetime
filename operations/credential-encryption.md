@@ -30,8 +30,11 @@ Cloud Logging keeps Data Access logs for 30 days by default.
 ```bash
 gcloud logging read 'protoPayload.serviceName="cloudkms.googleapis.com" AND protoPayload.methodName="Decrypt"' \
   --freshness=30d \
-  --format="table(timestamp,protoPayload.authenticationInfo.principalEmail,protoPayload.resourceName)"
+  --format="table(timestamp,protoPayload.authenticationInfo.principalEmail,protoPayload.status.code,protoPayload.resourceName)"
 ```
+
+A failed decrypt is logged too, with a non-empty `status.code` (7 is permission
+denied). A row with an empty code is a decrypt that succeeded.
 
 **Expected principals:**
 - `teetime-run@...`: the service and the racer, reading a login to book.
@@ -101,10 +104,12 @@ Two consequences:
 5. **Run on KMS for a few mornings, then check that no race needed the
    fallback** (the `CREDENTIAL_FALLBACK` query above should return nothing).
    An empty result alone does not show KMS working: the Decrypt query under
-   "Who has read a login" must show `teetime-run@`. **Check the observer
-   separately:** it decrypts as its own account, so a racer decrypt says
-   nothing about it. On a morning the observer ran, the same query must show
-   `teetime-observer@`. After the retirement an observer that cannot decrypt
+   "Who has read a login" must show a successful decrypt (empty `status.code`)
+   by `teetime-run@`. A failed read with no fallback copy raises without a
+   `CREDENTIAL_FALLBACK` line, so a listed principal alone is not enough.
+   **Check the observer separately:** it decrypts as its own account, so a
+   racer decrypt says nothing about it. On a morning the observer ran, the
+   same query must show a successful decrypt by `teetime-observer@`. After the retirement an observer that cannot decrypt
    exits before capturing anything, and that morning's sheet is lost.
 6. **Retire the Fernet key.** First delete the fallback copies:
 
@@ -121,9 +126,11 @@ Two consequences:
 7. **Clear the fallback copies again once the apply has finished.** Until the
    new revision serves, the old one still has the key mounted and writes a
    Fernet copy for any login saved after the first `clear-fallbacks`
-   (`credential_service.set_credentials`). Once the build log shows the apply,
-   run `clear-fallbacks` again, then `list`: every row must read
-   `fallback=no`.
+   (`credential_service.set_credentials`). Cloud Run lets the old revision
+   finish requests already in flight after traffic moves, so wait until the
+   service shows the new revision at 100% of traffic and a few minutes have
+   passed with no request on the old one. Then run `clear-fallbacks` again,
+   and `list`: every row must read `fallback=no`.
 8. **Then remove the "One exception, for now" paragraph from
    `docs/privacy.md`,** in a separate change, once the build log shows the
    step 6 apply succeeded, step 7 has run and every local copy of the key is
