@@ -40,7 +40,7 @@ def upload_bytes(*, bucket_name: str, object_name: str, content_type: str, data:
     caller decides whether one lost snapshot should end the run, and it should
     not.
     """
-    credentials, _ = google.auth.default(scopes=_SCOPES)  # type: ignore[no-untyped-call]
+    credentials, _ = google.auth.default(scopes=_SCOPES)
     credentials.refresh(GoogleAuthRequest())  # type: ignore[no-untyped-call]
     token = credentials.token
     if not token:

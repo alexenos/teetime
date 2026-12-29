@@ -5737,7 +5737,7 @@ class WaldenGolfProvider(ReservationProvider):
 
         Returns the gs:// URI for the uploaded object.
         """
-        credentials, _ = google.auth.default(  # type: ignore[no-untyped-call]
+        credentials, _ = google.auth.default(
             scopes=["https://www.googleapis.com/auth/devstorage.read_write"]
         )
         credentials.refresh(GoogleAuthRequest())  # type: ignore[no-untyped-call]

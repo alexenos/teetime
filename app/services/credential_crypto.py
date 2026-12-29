@@ -156,7 +156,7 @@ def _access_token() -> str:
     """A current OAuth token for KMS, from application default credentials. Blocking."""
     global _credentials
     if _credentials is None:
-        _credentials, _ = google.auth.default(scopes=_KMS_SCOPES)  # type: ignore[no-untyped-call]
+        _credentials, _ = google.auth.default(scopes=_KMS_SCOPES)
     if not _credentials.valid:
         _credentials.refresh(GoogleAuthRequest())  # type: ignore[no-untyped-call]
     token = _credentials.token
