@@ -307,9 +307,10 @@ rule both suppress it), so the Routine asks. The mechanics are in
 prompt tells the session to read that file and follow its trigger, rate-limit and
 judgment sections. What this Routine adds is a budget, because it runs unattended.
 
-**The budget.** The quota is one included review per hour, shared across every PR
-in the repository, and the stated wait has not always held (skill, "The named wait
-is a lower bound"). A session cannot sit for an hour, so:
+**The budget.** Do not assume a review limit: CodeRabbit states the current one, and
+it can change with the plan (skill, "Do not assume a review limit; read it"). A
+refusal is still possible, the stated wait has not always held (skill, "The named
+wait is a lower bound"), and a session cannot sit through a long one, so:
 
 - **Round 1** is always attempted: trigger on the opening commit, name the short
   sha, wait for the acknowledgement to stop changing (30 seconds, per the skill),
@@ -321,10 +322,11 @@ is a lower bound"). A session cannot sit for an hour, so:
   established**). If it cannot, or the retry is also refused, stop. The PR is
   opened and unreviewed, says so at the top, and the notification says so. Do not
   loop and do not post repeated triggers.
-- **Round 2** (re-review of the fixes pushed after round 1) is attempted only if a
-  fresh quota hour is reachable by the same scheduled wake-up. Otherwise the fixes
-  stay un-reviewed, and the PR states exactly which commits CodeRabbit has seen
-  and which it has not. At most two rounds in a run.
+- **Round 2** (re-review of the fixes pushed after round 1) is always attempted:
+  trigger once on the new head. If refused, schedule one retry as above. If no
+  review lands, the fixes stay un-reviewed, and the PR states exactly which commits
+  CodeRabbit has seen and which it has not. Round 1 still counts: the outcome stays
+  `reviewed`, with `head_reviewed` false. At most two rounds in a run.
 
 **Resolving findings.** Follow the skill's judgment section: read the reasoning and
 ignore the severity label, check each finding against the code before agreeing or
@@ -470,7 +472,7 @@ established; check how `--artifacts` reads a directory before relying on it.
    message, push, open the PR with `Closes #<n>` and the risk and verification
    sections. Label it `tech-debt`.
 6. **Review.** Trigger CodeRabbit on the PR, within the budget above. Judge and
-   answer each finding, push fixes, and re-trigger if quota allows. Update the PR
+   answer each finding, push fixes, and re-trigger once. Update the PR
    body's Review section to match the final state.
 7. **Ledger row, then notify, then summarize.** The ledger row and the
    notification first, in that order, on every path; then the summary above as the
@@ -549,13 +551,12 @@ One or two sentences, no markdown, labels not names. For example:
 
 ## Open items
 
-- **Saturday 04:00 CT** is well clear of the 06:28 CT job, so a quota hour should
-  be free. The Routine runs in a cloud session, not in the Cloud Run service, so it
-  cannot compete for the single Chrome. Neither the quota nor a Saturday race has
-  been checked.
+- **Saturday 04:00 CT** is well clear of the 06:28 CT job. The Routine runs in a
+  cloud session, not in the Cloud Run service, so it cannot compete for the single
+  Chrome. A Saturday race has not been checked.
 - **Can a Routine session schedule a wake-up?** The review budget leans on
-  `send_later` for any retry or second round. If it cannot, the Routine does one
-  review round per week and the PR says what was left unreviewed. Check on the
+  `send_later` for any retry after a refusal. If it cannot, a refused round is
+  not retried and the PR says what was left unreviewed. Check on the
   first run.
 - **A refusal at 04:00** costs that PR its review unless the wake-up exists. The
   maintainer can always run `ship-pr` on the open PR.
@@ -720,7 +721,7 @@ a Dependabot branch, so a finding cannot be fixed here:
 | Wrong, or not applicable to this repository | reply with the evidence; does not block |
 | Real | reply; the verdict becomes **hold** and the comment says what the maintainer must decide |
 
-The quota is one review an hour, shared. A refusal does not block a merge and
+CodeRabbit may still rate limit a review. A refusal does not block a merge and
 is not retried.
 
 Review at most two PRs per run, in this order: Python security group, Actions
@@ -892,7 +893,7 @@ Dependabot, and an afternoon merge so the maintainer can revert before the next
   and the run must record that as a gate failure, not an error.
 - Whether the browser integration tests in CI catch a Selenium or urllib3 break
   before the race does. #217 made them blocking; that is all that is known.
-- How long the review of two PRs takes at the quota.
+- How long the review of two PRs takes.
 
 ## The prompt
 
@@ -930,7 +931,7 @@ If it refuses, read the wait it names. If you can schedule a wake-up, schedule o
 
 If it reviews, judge each finding on its reasoning, not its severity label, and check it against the code before agreeing or disagreeing. Run a suggested diff before committing it. Fix a real finding that is inside this issue's scope in a new commit with the test that would have caught it. If a finding is real but outside this issue, or would change behavior, do not widen the PR: reply to it and file it as a new tech-debt issue. If a finding is wrong, reply with evidence from the code. Reply on each finding's own thread using the parent comment id. Run the name check over every reply before posting it. Do not mark threads resolved; your reply is the record.
 
-Run the full pre-push command before every push. After pushing fixes, re-trigger once, naming the new sha, only if you can schedule a wake-up for a time after the quota hour has reset; this session just used that hour. Otherwise do not, and say in the PR exactly which commits CodeRabbit reviewed and which it did not. At most two rounds. Update the Review section of the PR body to the final state: the sha reviewed, the sha of the head, each finding and what you did with it. A clean review, or a green CodeRabbit check, is not approval and you must not describe it as one.
+Run the full pre-push command before every push. After pushing fixes, re-trigger once, naming the new sha. Do not wait first: a recent review does not mean the next one will be refused. If it is refused, schedule one retry the same way, or stop trying if you cannot. A refused second round does not undo the first: keep review outcome reviewed, set head_reviewed to false, and do not say that CodeRabbit did not review the PR. Say in the PR exactly which commits CodeRabbit reviewed and which it did not. At most two rounds. Update the Review section of the PR body to the final state: the sha reviewed, the sha of the head, each finding and what you did with it. A clean review, or a green CodeRabbit check, is not approval and you must not describe it as one.
 
 Step 5 - ledger row, then notification, then summary.
 
@@ -997,6 +998,7 @@ before the first scheduled fire, Saturday 2026-10-10 04:00 CDT (09:00Z).**
 | 9 | `operations/features.md`, the feature manifest. Without it `td:legacy-feature` is skipped, which is allowed, so this does not block deploying | **Drafted 2026-10-15 (#287).** **You** decide each status: **Confirmed 2026-10-18:** every row carries the date you confirmed it; a row a session adds later says `proposed` until you date it |
 | 10 | Watch the first run, Saturday 2026-10-10 at 04:00 CDT. It is the first test of: GitHub write access, the 15-issue cap, the name check, the session summary, and whether a Routine session can schedule a wake-up for a CodeRabbit retry | **You** (Claude can review the result) |
 | 11 | After the 2026-11-29 rule (§ Debt is worked only on active features) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file. The prompt contains no paired asterisks | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt's Step 3 and Step 4 do not state the rule. The run reads this file first, and the prompt says the spec governs where the prompt is silent, but Step 4 lists its exclusions explicitly, so whether a run applies the rule before the paste is not established |
+| 12 | After the 2026-12-29 change to Step 4b (re-trigger after a fix push without waiting for a quota hour) merges: paste § The prompt into the Saturday trigger, then compare the live text with this file | **You** to paste; **Claude** can compare through the triggers API. Until it is pasted, the live prompt still skips the second round unless it can schedule a wake-up |
 
 ### Deploying the Tuesday run
 

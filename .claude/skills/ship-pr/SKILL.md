@@ -8,8 +8,8 @@ description: Review a branch with /code-review, open a PR, have CodeRabbit revie
 Two reviews, in order, then a merge:
 
 1. **`/code-review high`, locally, before the PR exists** (§2). Resolve its
-   findings and commit the result. CodeRabbit's hourly quota then goes on code
-   that has already been cleaned up.
+   findings and commit the result. CodeRabbit's review, which may be billed or
+   rate limited, then goes on code that has already been cleaned up.
 2. **CodeRabbit, on the open PR** (§3 to §8). Resolve its findings.
 3. **Merge** (§9), only when every gate there holds. If one does not, stop and
    report; do not merge.
@@ -62,6 +62,19 @@ Advanced**, profile `ASSERTIVE`, configuration from the Organization UI. On #247
 (2026-10-03) it said profile `CHILL`, configuration from the repository
 `.coderabbit.yaml`, which is the current setup.
 
+**Do not assume a review limit; read it.** The maintainer moved CodeRabbit to a
+pay-per-review plan in 2026-12. Its docs say that plan has no standard hourly
+quota, and also that open-source reviews keep their own limits
+(<https://docs.coderabbit.ai/management/rate-limits>). Established: on
+2026-12-29 #603's review said **Plan: Essentials** and still "up to 1 included
+review per hour". Hypothesis: the open-source limit applies because this
+repository is public. Whether CodeRabbit will lift it is not established. So
+do not hold back a trigger because a review ran recently: trigger when a commit
+is ready, and wait only if the bot refuses. While the limit is 1 per hour, a
+trigger soon after a review will probably be refused. That costs one public
+comment and one of the three refusals in step 5 below, and the reply names the
+wait. It did not lengthen the wait on 2026-12-29 (step 3).
+
 **The quota line goes wherever the review's output goes.** An earlier version
 of this skill said it did not appear at all; that was a search in the wrong
 place. Two observed placements, 2026-10-03:
@@ -75,15 +88,16 @@ place. Two observed placements, 2026-10-03:
 
 So check both before concluding a review has not landed. The `CodeRabbit`
 check showed "Review completed" on #249 while `pulls/249/reviews` was empty.
-The line reads:
+On 2026-10-03, and again on 2026-12-29, the line read:
 
 ```
 Included review availability: This review used your included allowance. Your
 plan provides up to 1 included review per hour; 0 remain after this review.
 ```
 
-It reports the state *after* a review, so it tells you whether the next trigger
-will be refused; it does not replace §Rate limits below.
+It reports the state *after* a review. Numbers in it are the limit at that
+moment, not a constant: a different number, or no such line, means the limit has
+changed. It does not replace §Rate limits below.
 
 So the trigger is a comment, posted by you, naming the commit you want looked at
 (CodeRabbit is incremental and will not re-review commits it has already seen -
@@ -247,10 +261,17 @@ And the stated wait did not hold:
 
 Established: those timestamps and texts, from the API. Not established: why
 the second attempt was refused. One hypothesis is that a refused trigger
-restarts the window; another is that the "35 minutes" was computed against a
+restarts the window (evidence against it below); another is that the "35 minutes" was computed against a
 different limit (the refusal text names both an "included review" and "free
-OSS reviews"). Neither is tested. Until one is, add margin beyond the two
+OSS reviews"). Until one is established, add margin beyond the two
 minutes below, and expect a refusal past the stated time to be possible.
+
+**Refusals did not restart the window on 2026-12-29** (#603 and #604, from the
+API). A refusal at 01:45:48Z named 23 minutes (→ ~02:09Z). Two more at about
+02:06:55Z named 2 minutes, the same end time, and a trigger at 02:11:09Z was
+accepted. After that review, refusals at 02:15:46Z and 02:16:26Z named 56
+minutes, and a trigger at 03:14:03Z was accepted. That does not explain
+2026-10-03, so the margin stays.
 
 Note also that the refusal does not mean the trigger was lost - the walkthrough
 still lists the commits it would have covered. Nothing was reviewed, so the
@@ -274,9 +295,10 @@ here and the bot, a window measured from a slightly later instant than the one
 you anchored on, a retry that fires a few seconds early. Each near-miss costs a
 whole cycle to discover, so buy the margin.
 
-The hour is now **observed, not guessed**: the #247 review body (2026-10-03,
-quoted near the top of this file) says the plan provides "up to 1 included review
-per hour". Earlier versions of this skill called it a guess because a check of
+The hour comes from the limit **observed** on 2026-10-03 (#247) and 2026-12-29
+(#603): "up to 1 included review per hour". It is a fallback, not a rule. If the
+latest quota line names a different limit, use that instead.
+Earlier versions of this skill called it a guess because a check of
 #204, #211, #212 and #217 on 2026-09-19 found no rate-limit comment; #217 and
 #247 have since produced two (step 3). What is still not established is how
 the window is measured - rolling from the last review, or a fixed reset - so
@@ -288,9 +310,10 @@ three refusals.** Tell the user what the bot said and that the review is not
 coming on its own. Never spam the PR: each trigger is a public comment on the
 thread, and a column of them is noise a reviewer has to scroll past.
 
-Because the quota is shared, two PRs waiting on it compete for one review an
-hour. Pick which gets the next slot - the one that must merge first - and
-trigger only that one, rather than spending a refusal on each.
+This applies only after a refusal. When one was observed, the quota was shared
+across PRs, so two waiting PRs compete for the next review. Pick the one that
+must merge first and trigger only that one, rather than spending a refusal on
+each. With no refusal, trigger each PR when it is ready.
 
 **6. Schedule the retry; do not wait for it.** The re-prompt is a scheduled
 wake-up, not a sleep. Use the `send_later` tool
@@ -305,8 +328,8 @@ then from `now`, not from the anchor timestamp.
 
 Carry in the message the PR number, the head sha you want reviewed, which
 attempt this is, and what the bot last said. Then end the turn. A foreground
-`sleep` burns the session for an hour and dies with the container; a scheduled
-wake-up survives both.
+`sleep` burns the session for the whole wait and dies with the container; a
+scheduled wake-up survives both.
 
 **`send_later` is not available everywhere.** It exists in Claude Code on the
 web; the desktop Code tab does not have it (observed 2026-10-02). There, a
@@ -539,8 +562,8 @@ suppress it every time, not just on the first round. Name the new head sha in
 the trigger comment, and run the rate-limit loop again if it is refused.
 
 New findings on the re-review get the same treatment, §5 to §8. Stop after
-**three CodeRabbit rounds** on one PR: each round costs an hour of the shared
-quota. If the third still leaves findings open, report and do not merge.
+**three CodeRabbit rounds** on one PR: each round may be billed, and may use up
+a shared limit. If the third still leaves findings open, report and do not merge.
 
 A round that ends in replies only, with no push, needs no new trigger: the
 head sha has already been reviewed.

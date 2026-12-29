@@ -108,8 +108,9 @@ Points from the same pages that matter here:
    repository, and the only option that tells the maintainer by email without
    a Routine. Add `.github/dependabot.yml` with one group per ecosystem using
    `applies-to: security-updates`, so a burst of advisories arrives as one PR per
-   ecosystem and not one per package. That is the CodeRabbit concern from #446:
-   one review an hour, shared.
+   ecosystem and not one per package. That was the CodeRabbit concern from #446:
+   one review an hour, shared, at the time. The limit may since have changed
+   (`.claude/skills/ship-pr/SKILL.md`).
 2. **Version updates: one weekly PR for Python, monthly for Actions, nothing else.**
    `pip` weekly, all minor and patch updates in one group; `github-actions`
    monthly, one group; `docker` and `terraform` at `open-pull-requests-limit: 0`.

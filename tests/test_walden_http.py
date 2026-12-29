@@ -4088,12 +4088,14 @@ class PrewarmRecorder(SourceRecorder):
         """Record HEADs separately from the Reserve traffic."""
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.head_at_ms: list[int] = []
+        self.reserves_before_head: list[int] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Answer a HEAD with a dated 200; hand everything else to the parent."""
         if request.method == "HEAD":
             with self._lock:
-                self.head_at_ms.append(int(time_module.time() * 1000))
+                self.head_at_ms.append(int(self.clock.time() * 1000))
+                self.reserves_before_head.append(len(self.sent_at_ms))
             return httpx.Response(200, headers={"Date": email.utils.formatdate(usegmt=True)})
         return super().__call__(request)
 
@@ -4228,13 +4230,23 @@ class TestVariableBurst:
     def test_the_connections_are_opened_just_before_the_first_member(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """One HEAD per member, all before the burst, and the race record says so."""
+        """One HEAD per member, all before the burst, and the race record says so.
+
+        On a ThreadClock: on the wall clock a slow runner took 332-385ms over the
+        HEADs, longer than the 300ms lead, and the burst was already due
+        (2026-12-29). Each thread has its own clock there, so "before the burst"
+        is read from arrival order, not from timestamps.
+        """
+        clock = ThreadClock(int(time_module.time() * 1000))
+        monkeypatch.setattr(walden_http, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "time_module", clock)
+        monkeypatch.setattr(walden_http_booker, "sleep_until", clock.sleep_until)
         monkeypatch.setattr(walden_http_booker, "_PREWARM_LEAD_MS", 300)
         monkeypatch.setattr(walden_http_booker, "_PREWARM_MIN_MS", 100)
-        recorder = PrewarmRecorder({RESERVE_ID: [ACCEPTED_PAGE]}, CHAIN_AFTER_GRANT)
+        recorder = PrewarmRecorder({RESERVE_ID: [ACCEPTED_PAGE]}, CHAIN_AFTER_GRANT, clock=clock)
         booker = burst_booker(recorder, 0, 20, 40, target_only=3, fallbacks=())
         booker._burst_prewarm = True
-        result = booker.book(1, target_timestamp_ms=window_about_to_open(in_ms=600))
+        result = booker.book(1, target_timestamp_ms=clock.start_ms + 600)
 
         assert result.success, result.error
         prewarm = result.timing["prewarm"]
@@ -4242,9 +4254,8 @@ class TestVariableBurst:
         assert prewarm["failed"] == 0
         # One HEAD to settle on a probe target (no clock probe ran here), then
         # one per member - every one of them before the first Reserve left.
-        assert len(recorder.head_at_ms) == 4
-        assert max(recorder.head_at_ms) < recorder.sent_at_ms[0]
-        assert prewarm["msLeftAfter"] > 0
+        assert recorder.reserves_before_head == [0, 0, 0, 0]
+        assert prewarm["msLeftAfter"] == 300
 
     def test_a_late_staging_skips_the_prewarm_rather_than_delay_the_burst(self) -> None:
         """With under _PREWARM_MIN_MS to go, the burst goes on what it has."""
