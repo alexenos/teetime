@@ -323,9 +323,10 @@ wait is a lower bound"), and a session cannot sit through a long one, so:
   opened and unreviewed, says so at the top, and the notification says so. Do not
   loop and do not post repeated triggers.
 - **Round 2** (re-review of the fixes pushed after round 1) is always attempted:
-  trigger once on the new head. If refused, handle it as above. If no review lands,
-  the fixes stay un-reviewed, and the PR states exactly which commits CodeRabbit
-  has seen and which it has not. At most two rounds in a run.
+  trigger once on the new head. If refused, schedule one retry as above. If no
+  review lands, the fixes stay un-reviewed, and the PR states exactly which commits
+  CodeRabbit has seen and which it has not. Round 1 still counts: the outcome stays
+  `reviewed`, with `head_reviewed` false. At most two rounds in a run.
 
 **Resolving findings.** Follow the skill's judgment section: read the reasoning and
 ignore the severity label, check each finding against the code before agreeing or
@@ -930,7 +931,7 @@ If it refuses, read the wait it names. If you can schedule a wake-up, schedule o
 
 If it reviews, judge each finding on its reasoning, not its severity label, and check it against the code before agreeing or disagreeing. Run a suggested diff before committing it. Fix a real finding that is inside this issue's scope in a new commit with the test that would have caught it. If a finding is real but outside this issue, or would change behavior, do not widen the PR: reply to it and file it as a new tech-debt issue. If a finding is wrong, reply with evidence from the code. Reply on each finding's own thread using the parent comment id. Run the name check over every reply before posting it. Do not mark threads resolved; your reply is the record.
 
-Run the full pre-push command before every push. After pushing fixes, re-trigger once, naming the new sha. Do not wait first: a recent review does not mean the next one will be refused. If it is refused, handle it as above. Say in the PR exactly which commits CodeRabbit reviewed and which it did not. At most two rounds. Update the Review section of the PR body to the final state: the sha reviewed, the sha of the head, each finding and what you did with it. A clean review, or a green CodeRabbit check, is not approval and you must not describe it as one.
+Run the full pre-push command before every push. After pushing fixes, re-trigger once, naming the new sha. Do not wait first: a recent review does not mean the next one will be refused. If it is refused, schedule one retry the same way, or stop trying if you cannot. A refused second round does not undo the first: keep review outcome reviewed, set head_reviewed to false, and do not say that CodeRabbit did not review the PR. Say in the PR exactly which commits CodeRabbit reviewed and which it did not. At most two rounds. Update the Review section of the PR body to the final state: the sha reviewed, the sha of the head, each finding and what you did with it. A clean review, or a green CodeRabbit check, is not approval and you must not describe it as one.
 
 Step 5 - ledger row, then notification, then summary.
 

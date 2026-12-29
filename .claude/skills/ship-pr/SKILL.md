@@ -69,8 +69,11 @@ quota, and also that open-source reviews keep their own limits
 2026-12-29 #603's review said **Plan: Essentials** and still "up to 1 included
 review per hour". Hypothesis: the open-source limit applies because this
 repository is public. Whether CodeRabbit will lift it is not established. So
-never delay or skip a trigger because a review ran recently. Trigger when a
-commit is ready, and wait only if the bot refuses.
+do not hold back a trigger because a review ran recently: trigger when a commit
+is ready, and wait only if the bot refuses. While the limit is 1 per hour, a
+trigger soon after a review will probably be refused. That costs one public
+comment and one of the three refusals in step 5 below, and the reply names the
+wait. It did not lengthen the wait on 2026-12-29 (step 3).
 
 **The quota line goes wherever the review's output goes.** An earlier version
 of this skill said it did not appear at all; that was a search in the wrong
@@ -258,10 +261,17 @@ And the stated wait did not hold:
 
 Established: those timestamps and texts, from the API. Not established: why
 the second attempt was refused. One hypothesis is that a refused trigger
-restarts the window; another is that the "35 minutes" was computed against a
+restarts the window (evidence against it below); another is that the "35 minutes" was computed against a
 different limit (the refusal text names both an "included review" and "free
-OSS reviews"). Neither is tested. Until one is, add margin beyond the two
+OSS reviews"). Until one is established, add margin beyond the two
 minutes below, and expect a refusal past the stated time to be possible.
+
+**Refusals did not restart the window on 2026-12-29** (#603 and #604, from the
+API). A refusal at 01:45:48Z named 23 minutes (→ ~02:09Z). Two more at about
+02:06:55Z named 2 minutes, the same end time, and a trigger at 02:11:09Z was
+accepted. After that review, refusals at 02:15:46Z and 02:16:26Z named 56
+minutes, and a trigger at 03:14:03Z was accepted. That does not explain
+2026-10-03, so the margin stays.
 
 Note also that the refusal does not mean the trigger was lost - the walkthrough
 still lists the commits it would have covered. Nothing was reviewed, so the
