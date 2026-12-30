@@ -130,6 +130,12 @@ variable "enable_cloud_sql" {
   default     = true
 }
 
+variable "enable_firestore" {
+  description = "Create the Firestore database run beside Cloud SQL (issue #168). Nothing uses it until the shadow-write PR."
+  type        = bool
+  default     = true
+}
+
 variable "cloud_sql_tier" {
   description = "Cloud SQL instance tier"
   type        = string

@@ -36,6 +36,8 @@ locals {
     # The billing export's dataset (cost.tf). The Data Transfer API is needed
     # only for the pricing export, which the cost Routine does not read.
     "bigquery.googleapis.com",
+    # The database being stood up beside Cloud SQL (firestore.tf, #168).
+    "firestore.googleapis.com",
   ]
   discord_secrets = [
     "DISCORD_BOT_TOKEN",
