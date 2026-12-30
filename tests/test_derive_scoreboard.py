@@ -553,6 +553,22 @@ def test_weekly_feature_dev_dates_start_on_the_first_saturday_and_step_by_seven_
     assert dates == [dt.date(2026, 10, 24), dt.date(2026, 10, 31), dt.date(2026, 11, 7)]
 
 
+def test_feature_dev_dates_stop_at_its_end_date() -> None:
+    dates = ds.scheduled_dates("feature-dev", [], _ct(dt.date(2027, 1, 16), 9, 0))
+    assert dates[-1] == dt.date(2026, 12, 26)
+    assert dt.date(2027, 1, 2) not in dates
+
+
+def test_a_scheduled_routine_has_no_missing_run_after_its_end_date() -> None:
+    end = ds.Schedule(
+        fires=dt.time(8, 0), start=dt.date(2026, 10, 24), every_days=7, end=dt.date(2026, 10, 31)
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(ds.SCHEDULES, "feature-dev", end)
+        dates = ds.scheduled_dates("feature-dev", [], _ct(dt.date(2026, 11, 21), 9, 0))
+    assert dates == [dt.date(2026, 10, 24), dt.date(2026, 10, 31)]
+
+
 def test_a_missing_feature_dev_run_breaks_the_streak_and_a_present_one_scores() -> None:
     rows = [_quiet(RACE_START)]
     now = _ct(dt.date(2026, 10, 24), 9, 0)

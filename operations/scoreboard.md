@@ -131,7 +131,8 @@ mean a failure.
 
 The Routines walked are the race report (daily), the scoreboard (daily), cost
 (monthly, from 2026-11-05), tech debt (weekly, Saturdays, from 2026-10-10),
-feature-dev (weekly, Saturdays, from 2026-10-24) and dependabot, tech debt's
+feature-dev (weekly, Saturdays, from 2026-10-24 to 2026-12-26, after which it
+moved to a Claude Duet routine that writes no ledger row) and dependabot, tech debt's
 Tuesday review of Dependabot PRs (weekly, Tuesdays, from 2026-11-24).
 A weekly or monthly Routine contributes one run per period, so a missed Saturday
 breaks the streak like a missed morning does. `SCHEDULES` in
