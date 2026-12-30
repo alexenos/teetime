@@ -13,11 +13,9 @@
 # writes, and are added with them.
 
 # The free tier applies to one database per project, and "(default)" is the one
-# it has always covered, so the database takes that name. Not verified: whether
-# this project already has a "(default)" database (for example from an old App
-# Engine or Datastore setup). If it does, this create fails and the existing
-# one has to be imported or inspected first:
-#   gcloud firestore databases list
+# it has always covered, so the database takes that name. The project had no
+# Firestore database before this one (`gcloud firestore databases list` returned
+# none on 2026-12-30), so the create does not collide with an existing one.
 resource "google_firestore_database" "teetime" {
   count = var.enable_firestore ? 1 : 0
 
@@ -36,10 +34,17 @@ resource "google_firestore_database" "teetime" {
   # decided at cutover, while Cloud SQL's own backups still cover the data.
   point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_DISABLED"
 
-  # Matches deletion_protection on the Cloud SQL instance: removing this
-  # resource from terraform must not delete the data.
+  # Terraform must not delete the data. ABANDON alone would let a destroy
+  # succeed by dropping the database from state while it stays in the project,
+  # and the next create would then fail on the existing name, so prevent_destroy
+  # below makes the plan fail instead. Turning enable_firestore off therefore
+  # needs a deliberate edit here, as deletion_protection does on Cloud SQL.
   delete_protection_state = "DELETE_PROTECTION_ENABLED"
   deletion_policy         = "ABANDON"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   depends_on = [
     google_project_service.apis,
