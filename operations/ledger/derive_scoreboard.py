@@ -53,6 +53,9 @@ class Schedule:
     the CT time it is meant to hit does not, so the walk is kept in CT.
     ``start`` is None when the first row the Routine wrote is taken as its
     start, which cannot detect a missed first run - set it once known.
+    ``end`` is the last date the Routine is expected to write a row, for one that
+    stopped writing to this ledger; None while it still runs. Its earlier runs keep
+    counting, and a row dated after ``end`` is not scored.
     """
 
     fires: dt.time
@@ -61,6 +64,7 @@ class Schedule:
     day: int | None = None
     # Days between runs for a Routine that is neither daily nor monthly.
     every_days: int = 1
+    end: dt.date | None = None
 
 
 SCHEDULES = {
@@ -79,10 +83,17 @@ SCHEDULES = {
     # moving to `0 10 * * 6` at the 2026-11-01 DST change to stay at 04:00 CT.
     "tech-debt": Schedule(fires=dt.time(4, 0), start=dt.date(2026, 10, 10), every_days=7),
     # Weekly, Saturday 08:00 CT (`CRON_TZ=America/Chicago 0 8 * * 6`;
-    # operations/routines/feature-dev.md). Its first scheduled fire is 2026-10-24. The
-    # cron is in Chicago time, so unlike the UTC crons above it has no DST shift and
-    # `fires` never needs editing.
-    "feature-dev": Schedule(fires=dt.time(8, 0), start=dt.date(2026, 10, 24), every_days=7),
+    # operations/routines/feature-dev.md). Its first scheduled fire was 2026-10-24.
+    # It moves to a Claude Duet routine in the teetime channel, which has no Google
+    # Cloud access and writes no ledger row, so 2026-12-26 is the last run scored.
+    # If the move happens later than 2027-01-02, move `end` to the last Claude Code
+    # run, or that run reads as missing.
+    "feature-dev": Schedule(
+        fires=dt.time(8, 0),
+        start=dt.date(2026, 10, 24),
+        every_days=7,
+        end=dt.date(2026, 12, 26),
+    ),
     # Weekly, Tuesday 13:00 CT (`CRON_TZ=America/Chicago 0 13 * * 2`): tech debt's
     # Tuesday run, which reviews and merges Dependabot PRs and writes its own ledger
     # under operations/dependabot/ (operations/routines/tech-debt.md, Tuesday:
@@ -302,7 +313,9 @@ def scheduled_dates(name: str, rows: list[Row], now: dt.datetime) -> list[dt.dat
         return []
     dates = []
     day = start
-    while dt.datetime.combine(day, schedule.fires, CT) + COMPLETION_ALLOWANCE <= now:
+    while dt.datetime.combine(day, schedule.fires, CT) + COMPLETION_ALLOWANCE <= now and (
+        schedule.end is None or day <= schedule.end
+    ):
         dates.append(day)
         if schedule.day is None:
             day += dt.timedelta(days=schedule.every_days)
