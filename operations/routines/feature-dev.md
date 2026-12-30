@@ -521,12 +521,11 @@ Variant A's prompt ("The prompt") stays below as the fallback, not deployed.
 
 ### The Duet prompt
 
-**Drafted 2026-12-30 by the channel's routine-move work. Not created yet.** The routine
-is created on the maintainer's word, with the schedule Saturday 08:00 CT.
+**Created 2026-12-30** by the channel's Claude on the maintainer's word, as
+"🛠 Teetime feature dev digest", Saturdays 08:00 CT, first run Saturday 2027-01-02. The
+live prompt was read back and matches the text below.
 
 ```
-Teetime feature dev digest. Weekly, Saturday 08:00 CT. A Claude Duet routine in the teetime channel. Draft 2026-12-30, not yet created.
-
 You rank the open backlog of the GitHub repository alexenos/teetime and ask Dax at most two decisions, here in this chat. Nobody is present while you run.
 
 What you may do: read the repository and GitHub (issues, comments, PRs, labels) with gh api, read this channel's own earlier posts, and post one message here.
