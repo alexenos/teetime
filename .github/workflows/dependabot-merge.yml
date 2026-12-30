@@ -1,0 +1,50 @@
+name: Dependabot merge
+
+# Merges at most one Dependabot PR a week from the dev-tools or runtime-patch
+# group, once Claude (the tech-debt Routine's Tuesday run) and CodeRabbit have
+# both reviewed its head and every gate in scripts/dependabot_merge.py holds. A
+# merge to main deploys the service and applies terraform. This is the merge
+# authority in CLAUDE.md (Constraints); it is bounded by that script and nowhere
+# else.
+on:
+  schedule:
+    # Tuesday 21:00 UTC: 15:00 CST, 16:00 CDT. Two hours after the Routine's
+    # 13:00 CT review, leaving the evening to revert before the 06:28 CT race.
+    # GitHub can start a scheduled run late; the script refuses outside
+    # 08:00-20:00 CT.
+    - cron: "0 21 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Evaluate only; merge nothing"
+        type: boolean
+        default: true
+
+concurrency:
+  group: dependabot-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Merge one eligible Dependabot PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 scripts/dependabot_merge.py --dry-run
+          else
+            python3 scripts/dependabot_merge.py
+          fi

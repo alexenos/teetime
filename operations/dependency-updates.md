@@ -5,7 +5,8 @@ known vulnerability. Research for #446, 2026-11-15.
 
 **Status: recommendations 1–3 adopted by the maintainer on 2026-11-16; 4–6 not
 adopted for now. On 2026-11-17, 3 (no auto-merge) was replaced by a reviewed,
-gated weekly merge by the tech-debt Routine's Tuesday run** (see Decision, at the
+gated weekly merge by the tech-debt Routine's Tuesday run; on 2026-12-29 that
+merge moved to a workflow, for two Dependabot groups only** (see Decision, at the
 end). Dependabot alerts and security
 updates are on, as of 2026-11-17. Grouping and version updates take effect when
 `.github/dependabot.yml` merges.
@@ -258,3 +259,53 @@ in the same change:
   (predictable `/tmp/pytest-of-{user}`; it needs another local user on the same
   machine). It expires on 2027-02-21. The fix, pytest 9, needs pytest-asyncio 1.x,
   because 0.24 caps pytest below 9. Moving both is #492, not part of #487.
+
+**2026-12-29: the weekly merge moves from the Routine to a workflow, and the
+groups change.** Takes effect when the PR that adds this paragraph merges; merging
+it is the maintainer's decision to adopt it.
+
+Why, established from the PR history: from 2026-11-17 to 2026-12-22 the Tuesday
+run merged no Dependabot PR. Every weekly group carried a `0.y` minor, which its
+scope counts as a major, and several were also red (#458 and #610 drop `greenlet`,
+#563 bundled ruff 0.8 to 0.17, #610 moves SQLAlchemy to 2.1, which fails mypy).
+The Routine could not split a group or post a Dependabot command, and its CodeRabbit
+requests were skipped or rate limited, so each week ended in a manual session (#599,
+#600, #601 split #563 by hand).
+
+What changes:
+
+- **`.github/dependabot.yml`.** Majors are ignored for version updates. SQLAlchemy
+  is held below 2.1, as `pyproject.toml` already holds it (#601). The single weekly
+  group becomes four: `linters` (ruff, mypy, vulture), `dev-tools` (other
+  development dependencies), `runtime-patch` and `runtime-minor`, so one failing
+  or risky update no longer holds the rest. `open-pull-requests-limit` goes from 2
+  to 4, one per group. Security updates stay one group.
+- **Merging.** `.github/workflows/dependabot-merge.yml` runs Tuesdays at 21:00 UTC
+  and runs `scripts/dependabot_merge.py`, which merges at most one PR from
+  `dev-tools` or `runtime-patch` whose head carries Claude's **merge** verdict and a
+  CodeRabbit review, whose every check is green, whose locked versions stay inside
+  the group's bound, whose branch is current with `main`, after a successful last
+  deploy, inside Tuesday 08:00-20:00 CT. Everything else, including security PRs,
+  waits for the maintainer. This replaces CLAUDE.md's third exception.
+- **Both reviews stay** (maintainer, 2026-12-30). CodeRabbit skips Dependabot's PRs
+  on its automatic pass but reviews them when asked: it reviewed #610 on
+  2026-12-29 and found the SQLAlchemy 2.1 and `greenlet` problems. The open-source
+  limit of about one review an hour still applies, because the repository is
+  public.
+- **The Tuesday Routine reviews and merges nothing** (`routines/tech-debt.md`,
+  Tuesday: Dependabot review). At 13:00 CT it requests CodeRabbit's review of up to
+  two PRs, gives Claude's, and posts a verdict with a marker the workflow reads.
+  Its new prompt has to be pasted into the trigger.
+
+Why not GitHub's own auto-merge: `main` has no branch protection or ruleset (read
+2026-12-29), so `gh pr merge --auto` has no required check to wait for, and its
+merge time is whenever checks finish, which a scheduled job can keep away from the
+06:28 CT race and the 07:40 CT scoreboard publish, and which runs after the
+reviews. The repository's
+`allow_auto_merge` is already on; this change does not use it.
+
+Accepted with it: a patch release that passes both reviews and CI can still break
+a race. With CodeRabbit's hourly limit, some weeks will merge nothing. Not established: that Dependabot classifies Poetry's `dev` group
+as `development` (its documentation lists `pip`, not Poetry), whether ignore rules
+also suppress security updates that need a major (the documentation read does not
+say), and that a merge by the workflow's token starts the Cloud Build trigger.

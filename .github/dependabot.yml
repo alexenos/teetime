@@ -1,6 +1,8 @@
 # Dependabot: recommendations 1-3 of operations/dependency-updates.md, adopted
-# 2026-11-16 (#446). Every PR goes through the maintainer; none auto-merges.
-# A merge to main deploys and applies terraform.
+# 2026-11-16 (#446), regrouped 2026-12-29 so that small updates the merge
+# workflow may take, after Claude's and CodeRabbit's reviews, arrive apart from
+# what needs a person (Decision, 2026-12-29, in that file).
+# A merge to main deploys and applies terraform, whatever the group.
 #
 # Not configured on purpose: docker (the python:3.11-slim base) and terraform
 # (the google provider). Both are major-version moves made deliberately.
@@ -18,20 +20,51 @@ updates:
     # Version updates wait a week after a release. Security updates do not.
     cooldown:
       default-days: 7
-    # At most two version-update PRs open at once, of any kind: usually the
-    # weekly group plus one major, but two open majors would hold the weekly
-    # group back until one closes. 1 would let a single major block the weekly
-    # group indefinitely. Security PRs have a separate, fixed limit of 10.
-    open-pull-requests-limit: 2
+    # One PR per version-update group below, at most. Majors are ignored, so
+    # nothing else opens. Security PRs have a separate, fixed limit of 10.
+    open-pull-requests-limit: 4
+    ignore:
+      # Majors are the maintainer's, by hand. Dependabot reads every version as
+      # major.minor.patch, so a 0.y minor (fastapi 0.168 -> 0.169) is a minor
+      # here and lands in runtime-minor, which nothing merges automatically.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Held on 2.0 on purpose (#601): 2.1 fails mypy across app/services (#610).
+      - dependency-name: sqlalchemy
+        versions: [">=2.1"]
+    # A dependency joins the first group it matches, so order matters.
     groups:
       python-security:
         applies-to: security-updates
         patterns: ["*"]
-      # Majors fall outside this group and arrive as their own PR.
-      python-weekly:
+      # Their minors add rules and checks that fail CI on unchanged code (#563:
+      # ruff 0.8 -> 0.17). Kept apart so they cannot hold the other groups back.
+      # Never merged automatically.
+      linters:
         applies-to: version-updates
+        patterns: [ruff, mypy, vulture]
+        update-types: [minor, patch]
+      # Test and type-stub packages. Not installed in the image
+      # (`poetry install --only main` in the Dockerfile), so a merge rebuilds an
+      # image with the same runtime packages. Eligible for the scheduled merge.
+      dev-tools:
+        applies-to: version-updates
+        dependency-type: development
         patterns: ["*"]
         update-types: [minor, patch]
+      # Patch releases of what the service runs. Eligible for the scheduled merge.
+      runtime-patch:
+        applies-to: version-updates
+        dependency-type: production
+        patterns: ["*"]
+        update-types: [patch]
+      # Minor releases of what the service runs, 0.y minors included. The
+      # maintainer merges these.
+      runtime-minor:
+        applies-to: version-updates
+        dependency-type: production
+        patterns: ["*"]
+        update-types: [minor]
 
   - package-ecosystem: github-actions
     directory: /
@@ -39,7 +72,8 @@ updates:
       interval: monthly
     open-pull-requests-limit: 1
     # .github/** is in Cloud Build's ignored_files (#454), so merging one of
-    # these does not redeploy once that filter entry has applied.
+    # these does not redeploy. The scheduled merge does not take them: its
+    # token cannot change workflow files.
     groups:
       actions-security:
         applies-to: security-updates
