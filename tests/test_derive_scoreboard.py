@@ -572,7 +572,7 @@ def test_a_missing_weekly_tech_debt_run_breaks_the_streak() -> None:
 
 def test_a_tuesday_tech_debt_row_validates_and_is_not_walked() -> None:
     # The Tuesday Dependabot run writes routine "tech-debt" with run "dependabot"
-    # (operations/routines/tech-debt.md, Tuesday: Dependabot report). SCHEDULES knows
+    # (operations/routines/tech-debt.md, Tuesday: Dependabot review). SCHEDULES knows
     # tech debt as Saturdays only, so such a row must validate and score nothing:
     # a failed Tuesday run neither breaks nor extends the streak.
     tuesday = dt.date(2026, 10, 13)

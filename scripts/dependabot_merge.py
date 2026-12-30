@@ -1,9 +1,11 @@
-"""Merge at most one Dependabot PR that CI alone is trusted to judge.
+"""Merge at most one Dependabot PR that Claude, CodeRabbit and CI have all cleared.
 
     python3 scripts/dependabot_merge.py [--dry-run]
 
-Run by `.github/workflows/dependabot-merge.yml` on Tuesdays, after Dependabot's
-10:00 CT run (`.github/dependabot.yml`). It is the merge authority described in
+Run by `.github/workflows/dependabot-merge.yml` on Tuesday afternoons, after
+Dependabot's 10:00 CT run (`.github/dependabot.yml`) and after the tech-debt
+Routine's Tuesday run has reviewed the PRs (`operations/routines/tech-debt.md`,
+Tuesday: Dependabot review). It is the merge authority described in
 CLAUDE.md (Constraints) and `operations/dependency-updates.md` (Decision,
 2026-12-29), bounded here and nowhere else. A merge to `main` deploys the
 service and applies terraform.
@@ -29,6 +31,16 @@ A PR merges only when every one of these holds, read fresh on this run:
 7. It is between ``WINDOW_START`` and ``WINDOW_END`` Central Time on a Tuesday,
    clear of the 06:28 CT race. GitHub can start a scheduled run late.
 8. Nothing else merged in this run.
+9. Claude's verdict on the head is **merge**: the newest ``VERDICT`` marker for
+   the head sha, in a comment by the repository's owner, a member or a
+   collaborator (the Routine posts as the owner), says ``merge`` and names a
+   CodeRabbit review of the same sha. The Routine posts it only after judging
+   every CodeRabbit finding.
+10. CodeRabbit reviewed the head, read here as well: a review by
+    ``coderabbitai[bot]`` whose ``commit_id`` is the head, or, for a review with
+    no findings, which creates no review object, a CodeRabbit comment saying
+    "No actionable comments" and naming the head's short sha. A form this does
+    not recognise holds the PR, which is the safe way to be wrong.
 
 Stdlib only, and the GitHub CLI. Exit 0 when the run finished, whether or not it
 merged; 1 when it could not read what it needed or the merge was refused.
@@ -61,6 +73,12 @@ TUESDAY = 1  # datetime.weekday()
 _BRANCH = re.compile(r"^dependabot/pip/(?P<group>[a-z0-9-]+)-[0-9a-f]{6,}$")
 _NAME = re.compile(r'^[ +-]name = "(?P<name>[^"]+)"$')
 _VERSION = re.compile(r'^(?P<sign>[+-])version = "(?P<version>[^"]+)"$')
+VERDICT = re.compile(
+    r"<!-- dependabot-verdict: (?P<verdict>merge|hold) sha=(?P<sha>[0-9a-f]{40}) "
+    r"coderabbit=(?P<coderabbit>[0-9a-f]{7,40}|none) -->"
+)
+TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+CODERABBIT = "coderabbitai[bot]"
 
 
 @dataclass
@@ -153,6 +171,40 @@ def deploy_healthy(per_commit_runs: list[list[dict[str, Any]]]) -> bool:
     return False
 
 
+def review_failures(
+    head_sha: str, comments: list[dict[str, Any]], reviews: list[dict[str, Any]]
+) -> list[str]:
+    """Why Claude's and CodeRabbit's reviews do not cover the head (gates 9, 10)."""
+    reasons = []
+    verdicts = [
+        (c["created_at"], m)
+        for c in comments
+        if c.get("author_association") in TRUSTED
+        for m in VERDICT.finditer(c.get("body") or "")
+        if m.group("sha") == head_sha
+    ]
+    if not verdicts:
+        reasons.append("no Claude verdict for the head")
+    else:
+        latest = max(verdicts, key=lambda v: v[0])[1]
+        if latest.group("verdict") != "merge":
+            reasons.append("Claude's verdict on the head is hold")
+        elif not head_sha.startswith(latest.group("coderabbit")):
+            reasons.append("Claude's verdict does not cite a CodeRabbit review of the head")
+    short = head_sha[:7]
+    reviewed = any(
+        r["user"]["login"] == CODERABBIT and r.get("commit_id") == head_sha for r in reviews
+    ) or any(
+        c["user"]["login"] == CODERABBIT
+        and "No actionable comments" in (c.get("body") or "")
+        and short in (c.get("body") or "")
+        for c in comments
+    )
+    if not reviewed:
+        reasons.append("no CodeRabbit review of the head found")
+    return reasons
+
+
 def in_window(now: dt.datetime) -> bool:
     local = now.astimezone(CENTRAL)
     return local.weekday() == TUESDAY and WINDOW_START <= local.hour < WINDOW_END
@@ -163,8 +215,10 @@ def evaluate(
     files: list[dict[str, Any]],
     check_runs: list[dict[str, Any]],
     behind_by: int,
+    comments: list[dict[str, Any]],
+    reviews: list[dict[str, Any]],
 ) -> Verdict:
-    """Gates 1-5 for one PR. The run-wide gates (6-8) are checked in main()."""
+    """Gates 1-5, 9 and 10 for one PR. The run-wide gates (6-8) are in main()."""
     verdict = Verdict(pr["number"])
     reasons = verdict.reasons
     if pr["user"]["login"] != "dependabot[bot]":
@@ -195,6 +249,7 @@ def evaluate(
         reasons.append(f"mergeable is {pr.get('mergeable')}")
     if behind_by:
         reasons.append(f"{behind_by} commit(s) behind main")
+    reasons += review_failures(pr["head"]["sha"], comments, reviews)
     return verdict
 
 
@@ -253,7 +308,9 @@ def main(argv: list[str] | None = None) -> int:
         files = _gh(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100")
         runs = _gh(f"repos/{repo}/commits/{sha}/check-runs?per_page=100")["check_runs"]
         behind = _gh(f"repos/{repo}/compare/main...{sha}")["behind_by"]
-        verdict = evaluate(pr, files, runs, behind)
+        comments = _gh(f"repos/{repo}/issues/{pr['number']}/comments?per_page=100")
+        reviews = _gh(f"repos/{repo}/pulls/{pr['number']}/reviews?per_page=100")
+        verdict = evaluate(pr, files, runs, behind, comments, reviews)
         if not verdict.eligible:
             lines.append(f"- #{pr['number']}: held ({'; '.join(verdict.reasons)})")
             continue

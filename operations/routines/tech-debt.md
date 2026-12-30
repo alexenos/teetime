@@ -6,8 +6,9 @@ prompt. It must be on `main` before that fire, because the prompt reads it from
 there; if it is missing the run stops and records `ok: false`.
 
 **Tuesday run: created 2026-11-17, enabled; first run 2026-11-17 at 13:05 CT.**
-From the 2026-12-29 rework it reports on Dependabot and the `Dependabot merge`
-workflow and merges nothing (§ Tuesday: Dependabot report). From 2026-11-17 to
+From the 2026-12-29 rework it reviews Dependabot PRs with Claude and CodeRabbit
+and merges nothing; the `Dependabot merge` workflow merges after it
+(§ Tuesday: Dependabot review). From 2026-11-17 to
 then it reviewed and merged Dependabot PRs under CLAUDE.md's third exception,
 which the rework moved to the workflow. The Saturday run is unchanged.
 
@@ -17,13 +18,13 @@ which the rework moved to the workflow. The Saturday run is unchanged.
 | **Deployed as** | Saturday: "🧹 TeeTime Tech Debt", `trig_017T2ZQXKLuhXg1dJjhGgh73`, in the same environment as the scoreboard Routine (`env_01MDpUqqDJRTVhqkh1hnrxgK`), Auto-fix on. Tuesday: "🧹TeeTime Dependabot", `trig_01B7t9YdZT2448xsSwu6zD7e`, same environment, **Auto-fix off**, its own prompt (§ The Tuesday prompt). Both read from the triggers API on 2026-11-17; the Tuesday prompt was identical to this file, ignoring whitespace |
 | **Runs as** | a new Claude Code session per firing, with no prior context |
 | **Model** | not set on the trigger, so the account default applies. The scoreboard trigger pins `claude-sonnet-5`; this one does not |
-| **Authorization** | Saturday: reads the repository and GitHub. Creates and edits issues and labels. Pushes one branch and opens one PR, triggers CodeRabbit on it and answers its findings. Writes one ledger object to GCS. **Never merges.** Tuesday: reads Dependabot's runs, the merge workflow's runs and open Dependabot PRs, and comments on them. **Never merges** (since the 2026-12-29 rework). Never pushes to a Dependabot branch |
+| **Authorization** | Saturday: reads the repository and GitHub. Creates and edits issues and labels. Pushes one branch and opens one PR, triggers CodeRabbit on it and answers its findings. Writes one ledger object to GCS. **Never merges.** Tuesday: reads Dependabot's runs, the merge workflow's runs and open Dependabot PRs, requests CodeRabbit reviews of them and posts Claude's verdict on each it reviews. **Never merges** (since the 2026-12-29 rework). Never pushes to a Dependabot branch |
 | **Emits** | Saturday: GitHub issues (the findings), at most one PR per run, and one ledger object per run at `operations/tech-debt/<YYYY-MM-DD>.json` in GCS. Tuesday: review comments on Dependabot PRs and one ledger object per run at `operations/dependabot/<YYYY-MM-DD>.json` (from 2026-11-24; the 2026-11-17 row is under `operations/tech-debt/`) |
 | **Owns** | the tech-debt backlog (as GitHub issues) and its own run metadata |
 
 ## What it does
 
-This section and everything up to § Tuesday: Dependabot report describe the
+This section and everything up to § Tuesday: Dependabot review describe the
 **Saturday** run. The Tuesday run does one different job, described in that
 section.
 
@@ -573,12 +574,15 @@ One or two sentences, no markdown, labels not names. For example:
   missing at the start of each run (Step 1 of the prompt), so no manual step is
   needed, but it makes the first run's GitHub write access the first thing tested.
 
-## Tuesday: Dependabot report
+## Tuesday: Dependabot review
 
-**Status: a report since the 2026-12-29 rework; it merges nothing.** Merging
-moved to the `Dependabot merge` workflow (`.github/workflows/dependabot-merge.yml`),
-bounded by `scripts/dependabot_merge.py` and nowhere else (CLAUDE.md, Constraints;
-`operations/dependency-updates.md`, Decision, 2026-12-29). This section was called
+**Status: since the 2026-12-29 rework, the run reviews and merges nothing.** It
+gives Claude's review and requests CodeRabbit's; the `Dependabot merge` workflow
+(`.github/workflows/dependabot-merge.yml`, Tuesdays 21:00 UTC) merges a
+`dev-tools` or `runtime-patch` PR only when both reviews cover its head and every
+other gate in `scripts/dependabot_merge.py` holds (CLAUDE.md, Constraints;
+`operations/dependency-updates.md`, Decision, 2026-12-29). The maintainer chose on
+2026-12-30 to keep both reviews before any Dependabot merge. This section was called
 "Tuesday: Dependabot PRs" until then. The earlier prompt says to stop with `ok: false`
 when that section is missing, so a run on the old prompt after this merges
 merges nothing; § Deploying the Tuesday run, T8, replaces it.
@@ -596,11 +600,16 @@ Established from the PR history on 2026-12-29:
   by the maintainer, and the 2026-12-28 upgrades were split from #563 by hand
   (#599, #600, #601).
 - The run could not fix any of this itself: it cannot post Dependabot commands
-  (the safety filter rewrites them), cannot push to a Dependabot branch, and
-  CodeRabbit skips bot-authored PRs.
+  (the safety filter rewrites them) and cannot push to a Dependabot branch.
+- CodeRabbit skips bot-authored PRs on its automatic pass, but reviews one when
+  asked: it reviewed #610 in full on 2026-12-29 at 20:06Z, after a rate-limited
+  first request at 19:04Z, and found the SQLAlchemy 2.1 and `greenlet` problems.
+  The repository is public, so CodeRabbit's open-source limit of about one
+  review an hour applies, shared with every other PR.
 
-So the fix is in `.github/dependabot.yml`: groups now separate what CI alone can
-judge from what needs a person, and majors are ignored.
+So the fix is in `.github/dependabot.yml`: groups now separate small updates the
+workflow may merge, after both reviews, from what needs a person, and majors are
+ignored.
 
 | Group | Takes | Merged by |
 |---|---|---|
@@ -619,36 +628,54 @@ not, dev dependencies land in the runtime groups, and the report says so.
 ### What the run does
 
 1. **Did Dependabot do its job**, exactly as § Did Dependabot do its job says.
-2. **What the merge workflow did.** Read this Tuesday's `Dependabot merge` runs
-   (`gh api repos/alexenos/teetime/actions/workflows/dependabot-merge.yml/runs`),
-   their conclusion and the job's log, which lists each PR it saw with the reason
-   it held it, or the one it merged. No run since 11:00 CT is a finding:
-   GitHub can delay or drop a scheduled run. If it merged, confirm the deploy as
-   ship-pr §9 "After a merge that builds" does, reading only.
-3. **Review what waits for the maintainer.** For at most two open Dependabot PRs
-   the workflow held, in this order: `python-security`, `runtime-minor`,
-   `linters`, `actions`, then anything else. Claude's review as before: for each
-   changed package, the release notes between the two versions, a grep of `app/`
-   for its imports and for each API the notes say changed, whether it is on the
-   race path (read from what the racer and observer code imports, not from a
-   list), and whether CI is green. Post one comment: **ready for you** or
-   **hold**, the head sha it covers, and the reasons. Do not trigger CodeRabbit.
-4. **Superseded or stale.** A PR whose every proposed version is at or below what
+2. **Review at most two open Dependabot PRs**, in this order: `runtime-patch`,
+   `dev-tools` (the groups the workflow can merge), then `python-security`,
+   `runtime-minor`, `linters`, `actions`, then anything else; oldest first within
+   a group. A PR already carrying a verdict for its current head is skipped.
+   For each:
+   - **CodeRabbit first.** Request a review of the head as
+     `.claude/skills/ship-pr/SKILL.md` describes (trigger, rate limits, reading
+     the review, which for a clean review is the edited summary comment). One
+     request per PR. On a rate limit, wait the time its reply names, plus two
+     minutes, if that is 65 minutes or less and it is still before 15:00 CT,
+     and request once more. Otherwise record `rate_limited` and go on.
+   - **Claude's review.** For each changed package: the release notes between the
+     two versions, a grep of `app/` for its imports and for each API the notes say
+     changed, whether it is on the race path (read from what the racer and
+     observer code imports, not from a list), and whether CI is green. Then judge
+     each CodeRabbit finding on its reasoning, checked against the code, and reply
+     on its thread: wrong or not applicable, with the evidence; or real, which
+     makes the verdict **hold**.
+   - **The verdict.** One comment: **merge** or **hold**, the group, the head sha,
+     whether CodeRabbit reviewed it and what it found, and the reasons. It ends
+     with the marker the workflow reads, on its own line:
+     `<!-- dependabot-verdict: merge sha=<full head sha> coderabbit=<short sha it reviewed> -->`,
+     with `hold` in place of `merge`, and `coderabbit=none` when it did not review
+     the head. **merge** needs all of: the group is `runtime-patch` or
+     `dev-tools`, CodeRabbit reviewed the head, no real finding, CI green, and
+     nothing in the release notes that `app/` would feel. Every other PR gets
+     **hold**, which for a group the workflow does not merge means "ready for the
+     maintainer" when CI is green and nothing real was found; say which.
+3. **Superseded or stale.** A PR whose every proposed version is at or below what
    `main` locks gets a comment that it is superseded; one that conflicts with
    `main` gets a comment that it needs a rebase. Both are listed for the
    maintainer, because the run cannot post Dependabot commands.
-5. **Ledger row, then notification.**
+4. **Ledger row, then notification.** The workflow runs at 21:00 UTC, after the
+   run ends, so the notification says what the workflow is expected to merge, not
+   what it merged. The next Tuesday's row records last week's workflow result.
 
 | Can (Tuesday) | Cannot (Tuesday) |
 |---|---|
 | read the repository, GitHub, Actions logs, Cloud Build and Cloud Run state | merge, close, push to any branch, open a PR or file an issue |
-| comment on Dependabot PRs: the verdict, superseded, rebase needed | trigger CodeRabbit, or post a Dependabot command |
-| write one ledger object under `operations/dependabot/` | change the Dependabot config, the workflow, labels or repository settings |
+| request CodeRabbit reviews of Dependabot PRs and reply to its findings | post a Dependabot command |
+| comment on Dependabot PRs: the verdict, superseded, rebase needed | change the Dependabot config, the workflow, labels or repository settings |
+| write one ledger object under `operations/dependabot/` | post a verdict marker for a sha it did not review |
 
 Every comment is public and goes through the member-name check (§ The member-name
 check) first. Dependabot's own text is not this Routine's to check. Auto-fix stays
 off on the Tuesday trigger: a push to a Dependabot branch makes Dependabot stop
 updating that PR.
+
 ### Did Dependabot do its job
 
 A week with no new Dependabot PR is ambiguous: nothing needed updating, or
@@ -723,8 +750,8 @@ Its own ledger, at
 `gs://gen-lang-client-0822973627-teetime-debug-artifacts/operations/dependabot/<YYYY-MM-DD>.json`,
 with `"routine": "dependabot"`, written with `gcloud storage cp --no-clobber` under
 the same rules as Saturday's (§ The ledger row). Rows before 2026-12-29's rework
-have `reviewed[].claude` as `merge` or `hold` and a `merged` object of the run's
-own; from the rework, `merged` is what the workflow merged. The values below are
+have a `merged` object of the run's own; from the rework, `last_week_workflow` is
+what the previous Tuesday's workflow run did. The values below are
 invented to show the shape:
 
 ```json
@@ -732,10 +759,12 @@ invented to show the shape:
  "upstream":{"ok":true,"weekly_pip_check":"success",
    "runs":[{"name":"pip in /. - Update #1713000000","conclusion":"success","created_at":"2027-01-05T16:05:12Z"}],
    "failures":[],"prs_opened":[620,621],"prs_updated":[],"open_alerts":3},
- "workflow":{"run_id":123456789,"conclusion":"success","held":[620],"merged":621},
+ "last_week_workflow":{"run_id":123456789,"conclusion":"success","merged":615,"build":"SUCCESS","serving":true},
  "open":2,"oldest_open_days":0,
- "reviewed":[{"pr":620,"group":"runtime-minor","verdict":"ready","checks":"green"}],
- "merged":{"pr":621,"merge_sha":"25015aa","build":"SUCCESS","serving":true},
+ "reviewed":[
+   {"pr":621,"group":"runtime-patch","claude":"merge","coderabbit":"reviewed","findings_real":0,"checks":"green"},
+   {"pr":620,"group":"runtime-minor","claude":"hold","coderabbit":"rate_limited","findings_real":null,"checks":"green"}],
+ "expected_merge":621,
  "rebase_needed":[],"superseded":[],"waiting":1,
  "totals":{"merged":4,"closed_unmerged":8,"open":2}}
 ```
@@ -743,8 +772,12 @@ invented to show the shape:
 - **`ok`** is false when a check could not run or the name check could not run. A
   report that finds the workflow failed, or Dependabot broken, is `ok: true`; it
   judges them, not itself.
-- **`workflow`** is `null` when no run of the workflow happened this Tuesday.
-- **`merged`** is `null` when the workflow merged nothing.
+- **`coderabbit`** is one of `reviewed`, `rate_limited`, `no_response`,
+  `skipped`.
+- **`last_week_workflow`** is `null` when the workflow did not run last Tuesday;
+  its `merged` is `null` when it merged nothing. When it merged, confirm the
+  deploy as ship-pr §9 "After a merge that builds" does, reading only.
+- **`expected_merge`** is the PR this run marked **merge**, or `null`.
 - **`oldest_open_days`** is the age of the oldest open Dependabot PR, the measure
   that matters most: it rises when updates stop landing, whoever is at fault.
 - **`totals`** counts every Dependabot PR, cumulatively.
@@ -755,19 +788,20 @@ A missing or `ok: false` Tuesday row breaks the streak. `upstream.ok` is not sco
 
 Notify every run, one or two sentences, no markdown, for example:
 
-- `Dependabot Tuesday - the workflow merged #621 (runtime patches), deployed and serving; watch tomorrow's race. #620 (runtime minors) is ready for you.`
-- `Dependabot Tuesday - nothing merged: #620 has red CI (mypy on SQLAlchemy). The merge workflow did not run this week. 2 PRs open, oldest 14 days.`
+- `Dependabot Tuesday - #621 (runtime patches) passed Claude and CodeRabbit; the workflow should merge it at 3 PM, so watch tomorrow's race. #620 (runtime minors) is held: CodeRabbit was rate limited.`
+- `Dependabot Tuesday - nothing to merge: #620 has red CI (mypy on SQLAlchemy). Last week's workflow run did not happen. 2 PRs open, oldest 14 days.`
 
 ### Accepted, and not established
 
 **Accepted by merging the 2026-12-29 rework:** a patch release, or a test-tool
-update, that passes CI can still
-break a race, and no review by Claude or CodeRabbit precedes the workflow's merge.
-The cost is bounded at one race per bad merge: one merge a week, patches only for
-what the image runs, a 7-day cooldown, and an early-afternoon merge so the
-maintainer can revert before the next 06:28 CT.
+update, that passes both reviews and CI can still break a race. The cost is
+bounded at one race per bad merge: one merge a week, patches only for what the
+image runs, a 7-day cooldown, and an afternoon merge so the maintainer can revert
+before the next 06:28 CT. With CodeRabbit's hourly limit, a week can end with no
+reviewed PR and no merge.
 
-**Established on earlier runs:** CodeRabbit skips Dependabot's PRs (no seat); the
+**Established on earlier runs:** CodeRabbit skips Dependabot's PRs on its
+automatic pass, and reviews them when asked (2026-12-29, #610); the
 safety filter blocks `@dependabot` commands; `gcloud builds list` is denied to the
 session, and Cloud Logging serves instead (CLAUDE.md).
 
@@ -829,9 +863,9 @@ Paste into the Tuesday trigger only. It contains no asterisks, because the routi
 UI strips paired ones.
 
 ```
-You are running the Tuesday Dependabot report of the tech-debt Routine for the TeeTime booking bot. You start with zero context. Read operations/routines/tech-debt.md first, the section Tuesday: Dependabot report above all: it is the specification and it governs where this prompt is silent. If that file or that section does not exist, write the ledger row with ok false and the note spec missing, notify, and stop.
+You are running the Tuesday Dependabot review of the tech-debt Routine for the TeeTime booking bot. You start with zero context. Read operations/routines/tech-debt.md first, the section Tuesday: Dependabot review above all: it is the specification and it governs where this prompt is silent. If that file or that section does not exist, write the ledger row with ok false and the note spec missing, notify, and stop.
 
-Your job: report on this week's dependency updates. Check that Dependabot did its own work, read what the Dependabot merge workflow did, review at most two of the PRs it left for the maintainer, and say what waits for him. You merge nothing. You never close a PR, push to any branch, open a PR, file an issue, trigger CodeRabbit, revert, or change the Dependabot config, the workflow, labels or repository settings.
+Your job: check that Dependabot did its own work, review at most two open Dependabot PRs with CodeRabbit and with your own review, and post your verdict on each. A separate workflow, Dependabot merge, runs at 21:00 UTC and merges at most one runtime-patch or dev-tools PR whose head carries your merge verdict and a CodeRabbit review. So your verdict marker is what lets a deploy happen: post merge only when every condition in the spec holds, and if you are unsure, post hold. You merge nothing yourself. You never close a PR, push to any branch, open a PR, file an issue, revert, or change the Dependabot config, the workflow, labels or repository settings.
 
 Rule that applies to every path through this prompt: always write your ledger row, then always send a push notification, in that order. Write one object to gs://gen-lang-client-0822973627-teetime-debug-artifacts/operations/dependabot/ named for the run date in Central Time, with gcloud storage cp --no-clobber, never overwriting, with routine dependabot, in the shape the spec shows. Then call PushNotification. Every stop in this prompt means ledger row, push, stop.
 
@@ -843,13 +877,15 @@ Step 1 - set up. First, before anything else, capture the current time in UTC on
 
 Step 2 - did Dependabot do its job. The window is the seven days ending at the run time captured in Step 1; do not capture it again. List Dependabot's update runs in that window, as the spec's section Did Dependabot do its job shows: the GitHub Actions runs on path dynamic/dependabot/dependabot-updates, with name, conclusion and created time, queried by created date and read across every page, then kept only when created_at is at or after seven days before the run time and before the run time. Record them raw in the upstream section. weekly_pip_check is the result of the pip run created today between 09:45 and 12:45 Central Time, missing if there is none, or ambiguous if there is more than one. failures lists every run whose conclusion is not success. Record the Dependabot PRs created in the window as prs_opened, and older ones whose head commit is dated in the window as prs_updated. Record the count of open Dependabot alerts as open_alerts, or null if you cannot read them. upstream ok is true only when weekly_pip_check is success and no run whose name starts with pip failed in the window, null when weekly_pip_check is ambiguous and no pip run failed, and false otherwise; failed github_actions runs stay in failures but do not make it false. This judges Dependabot, not you: it never makes your own ok false.
 
-Step 3 - what the merge workflow did. List today's runs of the workflow file dependabot-merge.yml with gh api repos/alexenos/teetime/actions/workflows/dependabot-merge.yml/runs, keeping those created today in Central Time. Record the latest run's id and conclusion, and read its merge job's log, which lists every Dependabot PR it saw: held with its reasons, merged, or eligible and waiting. If no run happened today, record workflow null and say so in the notification. If it merged a PR, confirm the deploy as ship-pr section 9 After a merge that builds describes, reading only: find the build by the merge commit, read its Apply complete line and final status, then check that Cloud Run serves the merge commit or later with all traffic on the latest ready revision. If anything there fails, the notification says at once that main may hold code that is not deployed. Do not revert.
+Step 3 - last week's workflow. Read the most recent run of the workflow file dependabot-merge.yml from before today with gh api repos/alexenos/teetime/actions/workflows/dependabot-merge.yml/runs, its conclusion, and its merge job's log, which lists every PR it saw and what it did. Record it as last_week_workflow, or null if it did not run last Tuesday. If it merged a PR, confirm that deploy as ship-pr section 9 After a merge that builds describes, reading only, and record build and serving.
 
-Step 4 - list. List open PRs whose author is dependabot[bot] with their changed files, head sha, head branch, created time and bodies. Record how many are open and the age in days of the oldest. If there are none, count every Dependabot PR for totals as Step 6 describes, then write the ledger row, notify, and stop. For each one whose every proposed version is already at or below what main's poetry.lock or workflows pin, comment that it is superseded and list it as superseded. For each one that conflicts with main, comment that it needs a rebase and list it as rebase_needed. Skip both kinds for the rest of this run.
+Step 4 - list. List open PRs whose author is dependabot[bot] with their changed files, head sha, head branch, created time, bodies and comments. Record how many are open and the age in days of the oldest. If there are none, count every Dependabot PR for totals as Step 7 describes, then write the ledger row, notify, and stop. For each one whose every proposed version is already at or below what main's poetry.lock or workflows pin, comment that it is superseded and list it as superseded. For each one that conflicts with main, comment that it needs a rebase and list it as rebase_needed. Skip both kinds for the rest of this run.
 
-Step 5 - review at most two that wait for the maintainer. Take the open PRs the workflow did not merge, ordered by the group in the head branch name: python-security, runtime-minor, linters, then the GitHub Actions group, then anything else; within a group, oldest first. Review the first two. For each package the PR changes, read the versions from the poetry.lock diff or the uses: refs, not from the title; read the release notes between the old and new version; grep app/ for its imports and for each API the notes say changed; decide whether it is on the race path by reading what the racer and observer code imports; and read gh pr checks for the head. Post one comment, after the name check: ready for you or hold, the head sha it covers, the group, whether CI is green, whether it touches the race path, and the reasons. Do not trigger CodeRabbit. The rest wait a week; count them.
+Step 5 - choose. Order the rest by the group in the head branch name: runtime-patch, dev-tools, python-security, runtime-minor, linters, then the GitHub Actions group, then anything else; within a group, oldest first. Skip any PR that already has a comment from this repository's owner containing a dependabot-verdict marker for its current head sha. Take the first two. The rest wait a week; count them.
 
-Step 6 - ledger row, then notification, then summary. Count every Dependabot PR, open, merged and closed without merging, for totals. The notification is one or two sentences, no markdown, labels not names: what the workflow merged and whether it is serving, or why nothing merged; whether Dependabot and the workflow both ran, and if not what failed; which PRs are ready for the maintainer, which need a rebase or should be closed; how many wait and how old the oldest is. If something merged, say to watch the next race. Last, as the final message of the session, list each open Dependabot PR on one line: its number linked, its group, the workflow's verdict, your verdict if you reviewed it, and the reason.
+Step 6 - review each of the two, one at a time. First request CodeRabbit: read .claude/skills/ship-pr/SKILL.md for how, post @coderabbitai review - new commit <short sha> after the name check, wait until its reply has stopped changing for 30 seconds, then poll for up to 20 minutes for its review, which for a review with no findings is an edit of its summary comment saying No actionable comments rather than a review object. If it refuses for a rate limit, read the wait it names; if that wait plus two minutes is 65 minutes or less and the Central Time clock will still be before 15:00 when it ends, wait and request once more; otherwise record rate_limited and go on. Never post a second request for a sha it has already reviewed. Then your own review: read the versions from the poetry.lock diff or the uses: refs, not from the title; read the release notes between the old and new version of every changed package; grep app/ for its imports and for each API the notes say changed; decide whether it is on the race path by reading what the racer and observer code imports; and read gh pr checks for the head. Judge each CodeRabbit finding on its reasoning, checked against the code, and reply on its own thread after the name check: wrong or not applicable, with the evidence; or real, which makes your verdict hold. Then re-read the head sha. If it changed during the review, post nothing further on that PR this run and say so in the notification. Otherwise post one comment, after the name check: merge or hold, the group, the full head sha, whether CodeRabbit reviewed it and what it found, whether CI is green, whether it touches the race path, and the reasons, ending with this marker on its own line, filled in exactly: <!-- dependabot-verdict: VERDICT sha=FULL_HEAD_SHA coderabbit=SHORT_SHA_CODERABBIT_REVIEWED --> where VERDICT is merge or hold and the last field is none if CodeRabbit did not review this head. Post merge only when the group is runtime-patch or dev-tools, CodeRabbit reviewed this exact head, no finding was real, every check is green, and nothing in the release notes is something app/ would feel. Every other PR gets hold; for a group the workflow does not merge, say whether it is ready for the maintainer.
+
+Step 7 - ledger row, then notification, then summary. Count every Dependabot PR, open, merged and closed without merging, for totals. The notification is one or two sentences, no markdown, labels not names: which PR you marked merge, which the workflow should merge at 3 PM Central in winter or 4 PM in summer, and to watch the next race if so; which PRs are held and why, and which are ready for the maintainer; whether Dependabot ran and whether last week's workflow run happened; which PRs need a rebase or should be closed; how many wait and how old the oldest is. Last, as the final message of the session, list each open Dependabot PR on one line: its number linked, its group, CodeRabbit's result, your verdict if you reviewed it, and the reason.
 ```
 
 ## Deploying it
@@ -890,4 +926,4 @@ before the first scheduled fire, Saturday 2026-10-10 04:00 CDT (09:00Z).**
 | T5 | Record the trigger id, first run and status here and in CLAUDE.md | **Done 2026-11-20** in this file's PR |
 | T6 | Watch the first run | **Done 2026-11-17.** It merged nothing: CodeRabbit skipped #456 (no seat), #456's base was stale, and #458 was ineligible (`0.y` majors, CI red). See § Accepted, and not established |
 | T7 | After the 2026-11-20 changes merge: replace the live Tuesday prompt with § The Tuesday prompt (relaxed gate 3, its own ledger, the Dependabot check, no Dependabot commands), and add the `operations/dependabot` rsync to the live scoreboard prompt (`operations/routines/scoreboard.md`). Both before the 2026-11-24 13:00 CT run, because the scoreboard refuses a row for a Routine it has no schedule for | **Done 2026-11-21.** The maintainer pasted both (Tuesday trigger updated 12:27Z, scoreboard 12:46Z). Claude compared the Tuesday prompt with this file through the triggers API: identical, ignoring whitespace, angle-bracket placeholders intact. The scoreboard check is in `operations/routines/scoreboard.md`, The prompt |
-| T8 | After the 2026-12-29 rework merges (`.github/dependabot.yml` regrouped, the `Dependabot merge` workflow, this report): paste § The Tuesday prompt into the Tuesday trigger, before the next Tuesday 13:00 CT run. Until it is pasted, the old prompt is expected to find no section named Tuesday: Dependabot PRs and stop with `ok: false`, which breaks the `dependabot` streak; if it reads on, the section it finds says it merges nothing and CLAUDE.md grants it no merge. The prompt file is also kept outside the repository for pasting | **You** to paste; **Claude** can compare through the triggers API |
+| T8 | After the 2026-12-29 rework merges (`.github/dependabot.yml` regrouped, the `Dependabot merge` workflow, this review): paste § The Tuesday prompt into the Tuesday trigger, before the next Tuesday 13:00 CT run. Until it is pasted, the old prompt is expected to find no section named Tuesday: Dependabot PRs and stop with `ok: false`, which breaks the `dependabot` streak; if it reads on, the section it finds says it merges nothing and CLAUDE.md grants it no merge. The prompt file is also kept outside the repository for pasting | **You** to paste; **Claude** can compare through the triggers API |

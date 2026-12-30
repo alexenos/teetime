@@ -81,6 +81,33 @@ def _green(*skip: str) -> list[dict[str, Any]]:
     return runs + [{"name": "CodeRabbit", "status": "completed", "conclusion": "skipped"}]
 
 
+HEAD = "a" * 40
+
+
+def _verdict(verdict: str = "merge", sha: str = HEAD, coderabbit: str | None = None) -> str:
+    cr = coderabbit if coderabbit is not None else sha[:7]
+    return f"Review.\n<!-- dependabot-verdict: {verdict} sha={sha} coderabbit={cr} -->"
+
+
+def _comment(
+    body: str, who: str = "alexenos", assoc: str = "OWNER", at: str = "2027-01-05T19:30:00Z"
+) -> dict[str, Any]:
+    return {"user": {"login": who}, "author_association": assoc, "body": body, "created_at": at}
+
+
+def _cr_review(sha: str = HEAD) -> dict[str, Any]:
+    return {"user": {"login": "coderabbitai[bot]"}, "commit_id": sha, "state": "COMMENTED"}
+
+
+def _reviewed() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    return [_comment(_verdict())], [_cr_review()]
+
+
+def _eval(pr: dict[str, Any], files: Any, runs: Any, behind: int = 0) -> Any:
+    comments, reviews = _reviewed()
+    return dm.evaluate(pr, files, runs, behind, comments, reviews)
+
+
 def test_group_is_read_from_the_dependabot_branch() -> None:
     assert dm.group_of("dependabot/pip/runtime-patch-9734488f34") == "runtime-patch"
     assert dm.group_of("dependabot/pip/python-weekly-9734488f34") == "python-weekly"
@@ -119,13 +146,13 @@ def test_within_bound(group: str, old: str | None, new: str | None, ok: bool) ->
 
 
 def test_a_patch_group_with_green_checks_is_eligible() -> None:
-    verdict = dm.evaluate(_pr(), _files(_patch(("selenium", "4.55.0", "4.55.2"))), _green(), 0)
+    verdict = _eval(_pr(), _files(_patch(("selenium", "4.55.0", "4.55.2"))), _green(), 0)
     assert verdict.eligible, verdict.reasons
 
 
 def test_the_weekly_610_shape_is_held_for_every_reason_it_carries() -> None:
     pr = _pr("dependabot/pip/runtime-patch-9734488f34")
-    reasons = dm.evaluate(pr, _files(LOCK_PATCH), _green(), 0).reasons
+    reasons = _eval(pr, _files(LOCK_PATCH), _green(), 0).reasons
     assert "greenlet 3.5.6 -> None is outside runtime-patch" in reasons
     assert "uvicorn 0.57.0 -> 0.58.0 is outside runtime-patch" in reasons
     assert not any("python-multipart" in r for r in reasons)
@@ -141,43 +168,43 @@ def test_the_weekly_610_shape_is_held_for_every_reason_it_carries() -> None:
     ],
 )
 def test_groups_a_person_merges_are_held(ref: str) -> None:
-    verdict = dm.evaluate(_pr(ref), _files(_patch(("x", "1.0.0", "1.0.1"))), _green(), 0)
+    verdict = _eval(_pr(ref), _files(_patch(("x", "1.0.0", "1.0.1"))), _green(), 0)
     assert not verdict.eligible
 
 
 def test_another_author_or_base_or_a_draft_is_held() -> None:
     files, runs = _files(_patch(("x", "1.0.0", "1.0.1"))), _green()
-    assert not dm.evaluate(_pr(user={"login": "alexenos"}), files, runs, 0).eligible
-    assert not dm.evaluate(_pr(base={"ref": "dev"}), files, runs, 0).eligible
-    assert not dm.evaluate(_pr(draft=True), files, runs, 0).eligible
+    assert not _eval(_pr(user={"login": "alexenos"}), files, runs, 0).eligible
+    assert not _eval(_pr(base={"ref": "dev"}), files, runs, 0).eligible
+    assert not _eval(_pr(draft=True), files, runs, 0).eligible
 
 
 def test_a_file_outside_the_lock_and_pyproject_is_held() -> None:
     files = _files(_patch(("x", "1.0.0", "1.0.1")), "app/main.py")
-    assert dm.evaluate(_pr(), files, _green(), 0).reasons == ["changes app/main.py"]
+    assert _eval(_pr(), files, _green(), 0).reasons == ["changes app/main.py"]
 
 
 def test_a_missing_or_truncated_lock_diff_is_held() -> None:
     files = [{"filename": "poetry.lock"}, {"filename": "pyproject.toml", "patch": ""}]
-    assert "poetry.lock diff unavailable" in dm.evaluate(_pr(), files, _green(), 0).reasons
+    assert "poetry.lock diff unavailable" in _eval(_pr(), files, _green(), 0).reasons
     files = _files("@@ -1 +1 @@\n-# Poetry 2.4.3\n+# Poetry 2.5.1\n")
-    reasons = dm.evaluate(_pr(), files, _green(), 0).reasons
+    reasons = _eval(_pr(), files, _green(), 0).reasons
     assert "no version change found in poetry.lock" in reasons
 
 
 def test_checks_must_all_be_green_and_the_required_ones_present() -> None:
     files = _files(_patch(("x", "1.0.0", "1.0.1")))
     failing = _green() + [{"name": "extra", "status": "completed", "conclusion": "failure"}]
-    assert dm.evaluate(_pr(), files, failing, 0).reasons == ["check extra concluded failure"]
+    assert _eval(_pr(), files, failing, 0).reasons == ["check extra concluded failure"]
     pending = _green("test") + [{"name": "test", "status": "in_progress", "conclusion": None}]
-    assert dm.evaluate(_pr(), files, pending, 0).reasons == ["check test is in_progress"]
-    assert dm.evaluate(_pr(), files, _green("audit"), 0).reasons == ["check audit did not run"]
+    assert _eval(_pr(), files, pending, 0).reasons == ["check test is in_progress"]
+    assert _eval(_pr(), files, _green("audit"), 0).reasons == ["check audit did not run"]
 
 
 def test_unmergeable_or_behind_main_is_held() -> None:
     files = _files(_patch(("x", "1.0.0", "1.0.1")))
-    assert dm.evaluate(_pr(mergeable=None), files, _green(), 0).reasons == ["mergeable is None"]
-    assert dm.evaluate(_pr(), files, _green(), 2).reasons == ["2 commit(s) behind main"]
+    assert _eval(_pr(mergeable=None), files, _green(), 0).reasons == ["mergeable is None"]
+    assert _eval(_pr(), files, _green(), 2).reasons == ["2 commit(s) behind main"]
 
 
 def _deploy(conclusion: str) -> list[dict[str, Any]]:
@@ -212,3 +239,60 @@ def test_deploy_health_skips_neutral_commits_and_reads_the_last_build() -> None:
 )
 def test_window(utc: dt.datetime, ok: bool) -> None:
     assert dm.in_window(utc) is ok
+
+
+def test_reviews_must_cover_the_head() -> None:
+    pr, files = _pr(), _files(_patch(("x", "1.0.0", "1.0.1")))
+    assert dm.evaluate(pr, files, _green(), 0, [], []).reasons == [
+        "no Claude verdict for the head",
+        "no CodeRabbit review of the head found",
+    ]
+
+
+def test_the_newest_verdict_for_the_head_decides() -> None:
+    reviews = [_cr_review()]
+    comments = [
+        _comment(_verdict("merge"), at="2027-01-05T19:30:00Z"),
+        _comment(_verdict("hold"), at="2027-01-05T19:40:00Z"),
+    ]
+    assert dm.review_failures(HEAD, comments, reviews) == ["Claude's verdict on the head is hold"]
+    comments.append(_comment(_verdict("merge"), at="2027-01-05T19:50:00Z"))
+    assert dm.review_failures(HEAD, comments, reviews) == []
+
+
+def test_a_verdict_for_another_sha_or_from_an_outsider_does_not_count() -> None:
+    reviews = [_cr_review()]
+    old = _comment(_verdict(sha="b" * 40))
+    outsider = _comment(_verdict(), who="someone", assoc="NONE")
+    assert dm.review_failures(HEAD, [old, outsider], reviews) == ["no Claude verdict for the head"]
+
+
+def test_a_merge_verdict_must_cite_coderabbit_on_the_head() -> None:
+    reviews = [_cr_review()]
+    for cited in ("none", "bbbbbbb"):
+        comments = [_comment(_verdict(coderabbit=cited))]
+        assert dm.review_failures(HEAD, comments, reviews) == [
+            "Claude's verdict does not cite a CodeRabbit review of the head"
+        ]
+
+
+def test_coderabbit_evidence_is_read_from_github_too() -> None:
+    comments = [_comment(_verdict())]
+    # A review of an earlier commit does not count.
+    assert dm.review_failures(HEAD, comments, [_cr_review("b" * 40)]) == [
+        "no CodeRabbit review of the head found"
+    ]
+    # Its reply to a trigger names the sha but is not a review (as on #610).
+    ack = _comment(
+        "I'll request a review of commit aaaaaaa", who="coderabbitai[bot]", assoc="CONTRIBUTOR"
+    )
+    assert dm.review_failures(HEAD, comments + [ack], []) == [
+        "no CodeRabbit review of the head found"
+    ]
+    # A clean review creates no review object; its summary says so.
+    clean = _comment(
+        "No actionable comments were generated in the recent review, up to aaaaaaa.",
+        who="coderabbitai[bot]",
+        assoc="CONTRIBUTOR",
+    )
+    assert dm.review_failures(HEAD, comments + [clean], []) == []

@@ -1,6 +1,7 @@
 # Dependabot: recommendations 1-3 of operations/dependency-updates.md, adopted
-# 2026-11-16 (#446), regrouped 2026-12-29 so that what can merge on CI alone
-# arrives apart from what needs a person (Decision, 2026-12-29, in that file).
+# 2026-11-16 (#446), regrouped 2026-12-29 so that small updates the merge
+# workflow may take, after Claude's and CodeRabbit's reviews, arrive apart from
+# what needs a person (Decision, 2026-12-29, in that file).
 # A merge to main deploys and applies terraform, whatever the group.
 #
 # Not configured on purpose: docker (the python:3.11-slim base) and terraform
