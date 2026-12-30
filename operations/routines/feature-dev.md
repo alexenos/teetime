@@ -3,9 +3,10 @@
 **Decision digest, settled 2026-12-30: it stays a Claude Code Routine, and its
 questions are handed to the teetime channel in Claude Duet.** The trigger runs a short
 stub prompt that reads "The prompt" below from `main`, so a change to the prompt is a
-PR and is never pasted. A Claude Duet routine in the channel picks the questions up
-after each run and turns them into tasks; see "Where it runs". The Duet-only variant
-was tried and retired the same day.
+PR and is never pasted. The run puts its questions in its ledger row and its final
+summary, not on the issues; a Claude Duet routine in the channel picks them up and
+they become tasks for the maintainer. It builds only what he has released. See "Where
+it runs". The Duet-only variant was tried and retired the same day.
 
 **Status: created by the maintainer 2026-10-19 (20:37 CDT), enabled; first scheduled
 fire Saturday 2026-10-24 at 08:00 CT.** This file is the specification and the source
@@ -20,7 +21,7 @@ holds rows for 2026-10-24, 2026-10-31 and 2026-11-07.
 | **Trigger** | weekly, Saturday 08:00 CT: `CRON_TZ=America/Chicago 0 8 * * 6`. The same day as tech debt but four hours later before 2026-11-01 and five hours later after it (tech debt's UTC cron moves from 04:00 CDT to 03:00 CST), so the two do not compete for CodeRabbit reviews if it is rate limiting, and well clear of the 06:28 CT job. The cron is in Chicago time, so it has no DST shift |
 | **Deployed as** | a Routine, "TeeTime Feature Dev", `trig_01T9XfV5N4evsjd82TkKpS3f`, in the same environment as the tech-debt and scoreboard Routines (`env_01MDpUqqDJRTVhqkh1hnrxgK`), repository `alexenos/teetime`, model `claude-opus-5-5`, Auto-fix on |
 | **Runs as** | a new Claude Code session per firing, with no prior context |
-| **Authorization** | reads the repository and GitHub. Comments on issues, including at most two decision questions per run. Pushes one branch and opens one PR per run, only for an issue the maintainer has released. Writes one ledger object to GCS. **Never merges, and never records a decision.** |
+| **Authorization** | reads the repository and GitHub. Comments on issues only when building (see "Building one issue"); asks its questions in its summary and ledger row, not on GitHub. Pushes one branch and opens one PR per run, only for an issue the maintainer has released. Writes one ledger object to GCS. **Never merges, and never records a decision.** |
 | **Emits** | the decision digest (at most two questions) and a ranked list of the open backlog in the session summary; at most one PR per run; one ledger object per run at `operations/feature-dev/<YYYY-MM-DD>.json` in GCS |
 | **Owns** | the ranking, the choice of which questions to ask and how to phrase them, and its own run metadata. **Not** the answers, the decision to merge, or the priorities it ranks by |
 
@@ -182,8 +183,9 @@ Order the candidates as the ranking does (theme, then his signal, then age), and
 prefer, among equals, a question whose answer releases a build. Then:
 
 - **Two outstanding at most.** A question asked in an earlier run and not yet answered
-  counts toward the two. It is repeated in the summary and the notification, not
-  posted again on the issue.
+  counts toward the two. It is repeated in the summary and the notification. Earlier
+  questions are read from earlier ledger rows (`digest.questions`), because they are
+  not posted on the issues.
 - **Parked after four weeks.** A question unanswered for four runs is no longer
   repeated; the summary lists it once under "Parked" and it frees its place. Asking
   again needs a change to the issue or a comment from him.
@@ -205,8 +207,9 @@ Each question is short enough to answer from a phone:
    build".
 6. **Established** and **not established**: what the question rests on that was read
    from the code or the logs this run, and what was not checked.
-7. **How to answer**: a comment on the issue whose first line starts `Decision:`,
-   followed by the option number or his own words.
+7. **How to answer**: reply in the teetime channel with the issue and option number.
+   A task there records the answer on the issue as below. He can also write the
+   comment on the issue himself.
 
 ### How an answer is recorded
 
@@ -221,9 +224,11 @@ maintainer's GitHub account (`tech-debt.md`, and "Decisions" below), so an answe
 a question cannot be told apart by author. The prefix, and the rule that the Routine
 never writes it, are the only things that tell them apart.
 
-The Routine's own question comments start with the first line
-`Decision needed (feature-dev digest, <YYYY-MM-DD>)`, which is how a later run finds
-outstanding questions.
+The Routine does not post its questions on GitHub. They live in its ledger row
+(`digest.questions`) and its final summary, which is where the channel's pick-up
+routine reads them and where a later run finds what is outstanding. Before
+2026-12-30 the design posted them as issue comments starting
+`Decision needed (feature-dev digest, <YYYY-MM-DD>)`; none were ever posted.
 
 ### Released
 
@@ -294,7 +299,7 @@ to manage.
 | Can | Cannot |
 |---|---|
 | read the repository, GitHub and the ledgers | merge any PR, by any route |
-| comment on issues, including to say an issue is blocked or why it was not built, and post at most two digest questions per run | close, reopen or edit an issue, or edit this specification; write any line starting `Decision:` |
+| comment on an issue it is building, to say what it will change and how it will check it | close, reopen or edit an issue, or edit this specification; write any line starting `Decision:` |
 | write one object to the `operations/feature-dev/` prefix in GCS | apply or remove any label other than `feature-dev` on its own PRs |
 | push one branch and open one PR per run, and push further commits to it in response to review | push to `main`, or to a branch that is not its own |
 | trigger CodeRabbit on its own PR, and reply to its findings there | trigger or reply on any other PR; edit another Routine's file or ledger |
@@ -328,7 +333,9 @@ The values below are invented to show the shape.
  "priorities":{"themes":5,"on_hold":2,"matched":21},
  "groups":{"ready":6,"needs_decision":9,"blocked":5,"needs_triage":8,"sensitive":6},
  "next_up":[309,134,276],
- "digest":{"asked":[580],"repeated":[6],"answered_since_last":[134],"released_since_last":[134],"parked":[]},
+ "digest":{"asked":[580],"repeated":[6],"answered_since_last":[134],"released_since_last":[134],"parked":[],
+           "questions":[{"issue":580,"first_asked":"2026-10-24","text":"Should availability, cancel and reservation checks wait while a member's booking runs?"},
+                        {"issue":6,"first_asked":"2026-10-17","text":"Which job failures should message the admin?"}]},
  "build":{"issue":134,"pr":330,"skipped":null,"sensitive_area":false,"open_prs_at_start":0},
  "review":{"requested":true,"rounds":1,"outcome":"reviewed","head_reviewed":true},
  "prior":{"prs_merged":0,"prs_closed_unmerged":0,"prs_open":1}}
@@ -339,12 +346,18 @@ The values below are invented to show the shape.
 `tech-debt`: this repository has been misled by a valid zero-row result before.
 If every open issue is labelled `tech-debt`, an empty list is correct, and the run
 is `ok: true` with nothing to rank. `build.skipped` is `null` when a PR was opened,
-otherwise one of `no_eligible`, `cap`, `check_failed`, `error`.
+otherwise one of `no_eligible`, `cap`, `check_failed`, `error`. No other value is
+allowed. The one exception on record is the 2026-12-30 row, written by a one-off
+session the maintainer started by hand to test the digest: it records
+`awaiting_maintainer`, which readers treat as `no_eligible`.
 Building nothing because nothing was eligible is `ok: true`.
 `digest.asked` is the issues that got a new question this run; `repeated` the ones
 still outstanding from earlier runs; `answered_since_last` the issues with a
 `Decision:` comment newer than the previous run; `released_since_last` the subset of
-those that released a build. Asking nothing because nothing qualified is `ok: true`.
+those that released a build. `digest.questions` holds every question still
+outstanding after this run, new and repeated, with the date it was first asked and the
+question in one sentence, labels not names. It is how the next run knows what it
+asked, so it is required whenever a question is outstanding. Asking nothing because nothing qualified is `ok: true`.
 
 **The measures that matter** are two. First, `prior.prs_closed_unmerged` against
 `prs_merged`, both cumulative so a reader diffs consecutive rows. If the maintainer
@@ -511,8 +524,14 @@ The maintainer's own proposal, chosen 2026-12-30. It keeps what only the Claude 
 environment has (GitHub, Google Cloud, the ledger, the member-name check) and puts the
 questions where he answers them.
 
-1. **The Claude Code Routine runs variant A** ("The prompt"): ranks, asks, writes its
-   ledger row and builds what was released. Its trigger holds only the stub below.
+1. **The Claude Code Routine runs variant A** ("The prompt"), unattended, Saturdays
+   08:00 CT in the cloud Default environment. It ranks, writes up to two questions into
+   its summary and ledger row (never onto GitHub), writes the ledger row, and builds
+   only an issue the maintainer released by a `Decision:` comment or his own approval
+   in the issue. Its trigger holds only the stub below.
+   **Established 2026-12-30:** a one-off session the maintainer started in that
+   environment ran the digest from `main`, ranked 27 issues and wrote a ledger row. It
+   followed the Duet prompt then on `main`, so it asked in chat and built nothing.
 2. **Hand-off.** As its last step it tries to send the digest to the teetime channel
    in Claude Duet. **Not established** whether a Routine session may do that. Either
    way, a Duet routine in the channel ("The pick-up prompt") runs a few hours later,
@@ -552,7 +571,7 @@ Step 1. Find today's run: the newest Claude Code session started today (America/
 
 Step 2. Check whether that run already sent its digest to this chat. If a message from it is already here, post nothing and stop.
 
-Step 3. Read that session's final message. The digest is its opening part: questions marked Decision needed, each with an issue number, options and a recommendation, then repeated and parked ones. If you cannot read the session, post one line saying so and stop.
+Step 3. Read that session's final message. The decision digest is its opening part: each question with an issue number, options and a recommendation, then repeated and parked ones. If you cannot read the session, post one line saying so and stop.
 
 Step 4. Post one message for a phone. First line alone: how many decisions need Dax, or that none do. Then each question: the issue number, the question in one plain sentence, its numbered options one line each, and the recommendation. Then one line on what the run built or why it built nothing. Then: reply with the issue number and option number to answer. Copy no person's name, phone number or handle; use labels as the run does.
 ```
@@ -574,7 +593,7 @@ You are running the weekly feature-development Routine for the TeeTime booking b
 
 You do three things each week: rank the open backlog by the maintainer's priorities, ask the maintainer at most two decisions (the decision digest), and build at most one issue he has released. You never merge anything, ever. You are not authorized to push to main, to merge your own PR, to close or edit an issue, to edit the specification, or to apply or remove any label other than feature-dev on your own PRs.
 
-Rule that applies to every path through this prompt: you never write a line that starts with Decision: anywhere, in any comment, PR, commit or file. Your comments are posted from the maintainer's GitHub account, so that prefix is the only thing that tells his answer apart from your question. Your own question comments start with Decision needed (feature-dev digest, YYYY-MM-DD) instead.
+Rule that applies to every path through this prompt: you never write a line that starts with Decision: anywhere, in any comment, PR, commit or file. Your comments are posted from the maintainer's GitHub account, so that prefix is the only thing that tells his answer apart from anything you write. You do not post your questions on GitHub at all.
 
 Rule that applies to every path through this prompt: always write your ledger row, then always send a push notification, in that order. Whatever happens, finish by writing one object to gs://gen-lang-client-0822973627-teetime-debug-artifacts/operations/feature-dev/ named for the run date in Central Time, never overwriting, and then calling PushNotification. If that write is refused because today's object already exists, including because this is a maintainer-requested rerun after an earlier failure today, do not write under a different name instead; that object already is the day's record, so say so in the notification and move on. Every stop in this prompt means ledger row, notification, summary.
 
@@ -582,13 +601,13 @@ Rule that applies to every path through this prompt: no names. Issues, comments,
 
 Step 1 - set up. Get today's date with TZ=America/Chicago date. Run bash scripts/setup_remote_env.sh. Only READY is a pass. On anything else, write the ledger row with ok false naming the failed path, notify, and stop. Make sure the label feature-dev exists and create it if it is missing.
 
-Step 2 - read the backlog. List every open issue that is not labelled tech-debt, with bodies and comments. Also list all open issues without the filter. If the filtered list is empty while some open issue is not labelled tech-debt, the read failed: ok false, say so, stop. If every open issue is labelled tech-debt, the empty list is correct: rank nothing and continue. List PRs labelled feature-dev and count, cumulatively, how many are merged, closed without merging, or open. From the comments, collect every digest question (first line starts Decision needed (feature-dev digest) and every answer (first line starts Decision:), with its date. Read the previous ledger row, if there is one, for its digest.asked and digest.repeated lists.
+Step 2 - read the backlog. List every open issue that is not labelled tech-debt, with bodies and comments. Also list all open issues without the filter. If the filtered list is empty while some open issue is not labelled tech-debt, the read failed: ok false, say so, stop. If every open issue is labelled tech-debt, the empty list is correct: rank nothing and continue. List PRs labelled feature-dev and count, cumulatively, how many are merged, closed without merging, or open. From the comments, collect every answer (a comment whose first line starts Decision:), with its date. Read the previous ledger rows under operations/feature-dev/ in GCS, newest first, for digest.questions: those are the questions still outstanding and the date each was first asked.
 
 Step 3 - rank. For each issue record only what can be looked up: age and last activity; any open issue it names as a prerequisite, quoting the text; the paths and identifiers it names, checked against the tree, flagging any that do not exist; whether a path falls in the sensitive areas, read fresh from tech-debt.md, Choosing what to fix; whether it says how a fix would be checked; open questions it lists, quoted; whether an open PR already closes it or an earlier feature-dev PR for it was closed unmerged; the maintainer's own comments and reactions; and whether it is released, as the specification section Released defines it, quoting the line that releases it. Match each issue to the highest theme in the specification section Choosing what to build that it plausibly belongs to and quote the sentence of the issue that made it match; if none fits, say none. Place each issue in exactly one group: Ready to build, Needs a decision, Blocked, Needs triage, or Sensitive, as the specification defines them. Within a group order by theme, then the maintainer's signal, then age. Do not estimate effort or value. Do not say an issue should be closed; for an old or capture-like issue say what you observed and put it in Needs triage. Where you find the change an issue asks for already on main, list it under May already be done with the file and line, at most 3. State that the ordering is a first guess.
 
-Step 4 - the decision digest. Follow the specification section The decision digest. Outstanding questions are digest questions with no Decision: comment after them on the same issue. Each outstanding question counts toward a limit of two; repeat it in the summary and the notification, and do not post it again. A question outstanding for four runs or more is parked: list it once under Parked and stop repeating it. If fewer than two are outstanding, choose new questions up to two in total. Candidates are issues in Needs a decision, and issues in Ready to build or Sensitive that are not released, asked as build this next. Never ask about an issue in Blocked or Needs triage, on the Hold list, or one the maintainer has already answered unless the issue changed after his answer. Order candidates as the ranking does, and among equals prefer the one whose answer releases a build.
+Step 4 - the decision digest. Follow the specification section The decision digest. Outstanding questions are the ones in the previous row's digest.questions with no Decision: comment on that issue dated after the question was first asked. Each outstanding question counts toward a limit of two; repeat it in the summary and the notification, and do not post it again. A question outstanding for four runs or more is parked: list it once under Parked and stop repeating it. If fewer than two are outstanding, choose new questions up to two in total. Candidates are issues in Needs a decision, and issues in Ready to build or Sensitive that are not released, asked as build this next. Never ask about an issue in Blocked or Needs triage, on the Hold list, or one the maintainer has already answered unless the issue changed after his answer. Order candidates as the ranking does, and among equals prefer the one whose answer releases a build.
 
-For each new question, write: the issue linked and its theme; the question in one plain sentence; two or three numbered options, quoted from the issue where it lists them and otherwise from your reading of the code, saying which, each with what it gets and what it costs; a recommendation labelled as one, with the one reason that decides it; what an answer unlocks; what the question rests on that you read this run, and what you did not check; and how to answer: a comment on this issue whose first line starts with the word Decision followed by a colon, then the option number or his own words. Describe that format in words like this sentence does; do not write the prefix itself at the start of any line. Run the name check, then post it as a comment on the issue, first line Decision needed (feature-dev digest, YYYY-MM-DD).
+For each new question, write: the issue linked and its theme; the question in one plain sentence; two or three numbered options, quoted from the issue where it lists them and otherwise from your reading of the code, saying which, each with what it gets and what it costs; a recommendation labelled as one, with the one reason that decides it; what an answer unlocks; what the question rests on that you read this run, and what you did not check; and how to answer: reply in the teetime channel with the issue and option number. Do not post the question anywhere on GitHub. It goes into your summary, your notification and your ledger row's digest.questions, and nowhere else.
 
 Step 5 - build, if clear. Count open PRs labelled feature-dev. If there are 2 or more, build nothing and record skipped as cap; the digest above still stands. An issue is eligible only if it is released; is in Ready to build or Sensitive, or in Needs a decision where the release answers that open question; is not on the Hold list; has no open PR closing it; and has no earlier feature-dev PR closed unmerged. Never take an issue from Blocked or Needs triage, and never build an issue that is not released, however ready it looks. Take the highest-ranked eligible issue, with Sensitive ones after the others; a Sensitive PR says so in its first lines. If nothing is eligible, build nothing and record skipped as no_eligible.
 
@@ -600,7 +619,7 @@ Step 5a - coverage ratchet. Opening the PR starts its Tests run; the workflow do
 
 Step 5b - CodeRabbit. Read .claude/skills/ship-pr/SKILL.md and follow its sections on triggering, rate limits, reading the review and judging each comment, and the budget in tech-debt.md, CodeRabbit review. Post a comment on your PR reading @coderabbitai review - new commit <short sha>, wait until its reply has stopped changing for 30 seconds, and classify it. If it refuses, stop trying, leave the PR open, say at the top of the PR that CodeRabbit did not review it, and record review outcome rate_limited. If it reviews, judge each finding on its reasoning, fix what is real and in scope with a test, reply to the rest, and file out-of-scope findings as new issues after the name check. Never post a second trigger for a commit it has already seen. At most two rounds.
 
-Step 6 - ledger row, then notification, then summary. Write the ledger row with the shape in the specification, including the digest object: ok describes the run, and a run that ranked and asked honestly and built nothing is ok true. Then push a notification of one or two sentences, no markdown, labels not names, that leads with the decisions waiting on the maintainer, by issue number with a few words each, then either the PR number with whether merging redeploys or why nothing was built.
+Step 6 - ledger row, then notification, then summary. Write the ledger row with the shape in the specification, including the digest object with digest.questions listing every question still outstanding, new and repeated, with the date each was first asked: ok describes the run, and a run that ranked and asked honestly and built nothing is ok true. Then push a notification of one or two sentences, no markdown, labels not names, that leads with the decisions waiting on the maintainer, by issue number with a few words each, then either the PR number with whether merging redeploys or why nothing was built.
 
 Step 7 - hand-off. If you have the claude-code-remote tools resolve_project_session and send_message, find the project named teetime with resolve_project_session and send its session the decision digest exactly as it opens your summary below, with one line on what you built or why nothing. If either tool is missing or refuses, say so in your summary and go on: a routine in that channel picks the digest up from this session later.
 
