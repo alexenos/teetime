@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import TimeoutException, WebDriverException
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -16,9 +16,13 @@ from app.config import settings
 from app.models.database import Base
 from app.models.schemas import BookingStatus, TeeTimeBooking, TeeTimeRequest
 from app.providers.base import BatchBookingItemResult, BatchBookingResult, BookingResult
-from app.providers.walden_http_login import LOGIN_REJECTED_MESSAGE
+from app.providers.walden_http_login import (
+    LOGIN_CHALLENGED_MESSAGE,
+    LOGIN_REJECTED_MESSAGE,
+    is_bot_challenge,
+)
 from app.providers.walden_provider import WaldenGolfProvider
-from app.services.booking_service import BookingService
+from app.services.booking_service import BookingService, _member_safe_error
 from app.services.credential_service import WaldenCredentialInvalidError, credential_service
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -31,6 +35,9 @@ MEMBER = "5550001234"
 class FakeDriver:
     def __init__(self, page: str | None, url: str = LOGIN_URL) -> None:
         self._page = page
+        self._url = url
+
+    def get(self, url: str) -> None:
         self._url = url
 
     @property
@@ -68,6 +75,47 @@ class TestClassifyingAFailedChromeLogin:
     def test_the_rejection_message_tells_the_member_what_to_do(self) -> None:
         assert "/login" in LOGIN_REJECTED_MESSAGE
         assert len(LOGIN_REJECTED_MESSAGE) <= 200  # MEMBER_ERROR_MAX_LEN
+
+
+class TestABotChallengeAtLogin:
+    """2026-12-31: Cloudflare's interstitial came back instead of the login form."""
+
+    # The identifying lines of that morning's page.html, without its tokens.
+    CHALLENGE_PAGE = (
+        "<html><head><title>Just a moment...</title></head><body><script>"
+        "(function(){window._cf_chl_opt = {cType: 'managed', cZone: 'www.waldengolf.com'}"
+        "})();</script></body></html>"
+    )
+
+    def _log_in(self, page: str | None) -> WaldenGolfProvider:
+        provider = WaldenGolfProvider("m", "p")
+        driver = FakeDriver(page)
+        with (
+            patch("app.providers.walden_provider.WebDriverWait") as wait,
+            patch.object(provider, "_capture_diagnostic_info") as capture,
+        ):
+            wait.return_value.until.side_effect = TimeoutException()
+            assert provider._perform_login(driver) is False
+        capture.assert_called_once()
+        return provider
+
+    def test_the_member_is_told_to_book_by_hand(self, caplog: pytest.LogCaptureFixture) -> None:
+        provider = self._log_in(self.CHALLENGE_PAGE)
+        assert provider.login_failure_message() == LOGIN_CHALLENGED_MESSAGE
+        assert "LOGIN_CHALLENGED" in caplog.text
+
+    @pytest.mark.parametrize("page", [LOGIN_PAGE, None], ids=["slow login page", "dead driver"])
+    def test_any_other_timeout_keeps_the_generic_message(self, page: str | None) -> None:
+        assert self._log_in(page).login_failure_message() == "Failed to log in to Walden Golf"
+
+    def test_waldens_own_pages_are_not_challenges(self) -> None:
+        # The rejected page carries Cloudflare's passive script, which is not a challenge.
+        assert "challenge-platform" in REJECTED_PAGE
+        assert not is_bot_challenge(REJECTED_PAGE)
+        assert not is_bot_challenge(LOGIN_PAGE)
+
+    def test_the_message_reaches_the_member_whole(self) -> None:
+        assert _member_safe_error(LOGIN_CHALLENGED_MESSAGE) == LOGIN_CHALLENGED_MESSAGE
 
 
 @pytest_asyncio.fixture
