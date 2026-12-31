@@ -1,30 +1,30 @@
 {
   "sample": false,
-  "generated": "2026-12-30T13:34:01Z",
+  "generated": "2026-12-31T13:34:29Z",
   "definitions": "v1",
   "backfill": {
     "rows": 23,
     "first": "2026-08-13",
     "last": "2026-09-27",
-    "routine_rows": 91,
-    "routine_raced": 22,
+    "routine_rows": 92,
+    "routine_raced": 23,
     "source": "operations/ledger/backfill/race-report.jsonl"
   },
   "outcome": {
     "all_time": {
-      "mornings": 45,
+      "mornings": 46,
       "booked": 58,
-      "miss": 9,
+      "miss": 10,
       "unavailable": 0,
       "exact": 52,
       "fallback": 6
     },
     "last_4wk": {
       "mornings": 5,
-      "booked": 5,
-      "miss": 1,
+      "booked": 4,
+      "miss": 2,
       "unavailable": 0,
-      "exact": 5,
+      "exact": 4,
       "fallback": 0
     },
     "prior_4wk": {
@@ -36,21 +36,21 @@
       "fallback": 0
     },
     "last_miss": {
-      "date": "2026-12-18",
+      "date": "2026-12-31",
       "window": "last_4wk"
     }
   },
   "streak": {
     "available": true,
     "reason": null,
-    "consecutive": 48,
-    "unverified": 48,
-    "total_ok": 192,
+    "consecutive": 50,
+    "unverified": 50,
+    "total_ok": 194,
     "last_failure": "2026-12-10",
     "last_failure_reason": "scoreboard: failed",
     "by_routine": {
-      "race-report": 82,
-      "scoreboard": 19,
+      "race-report": 83,
+      "scoreboard": 20,
       "cost": 2,
       "tech-debt": 8,
       "feature-dev": 10,
@@ -75,7 +75,7 @@
     ],
     "window": {
       "first": "2026-10-01",
-      "last": "2026-12-30"
+      "last": "2026-12-31"
     }
   },
   "cost": {
