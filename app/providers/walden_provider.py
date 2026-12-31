@@ -55,7 +55,13 @@ from app.providers.walden_http_booker import (
     backfill_reserve_telemetry,
     container_message_text,
 )
-from app.providers.walden_http_login import LOGIN_REJECTED_MESSAGE, LoginOutcome, classify_response
+from app.providers.walden_http_login import (
+    LOGIN_CHALLENGED_MESSAGE,
+    LOGIN_REJECTED_MESSAGE,
+    LoginOutcome,
+    classify_response,
+    is_bot_challenge,
+)
 from app.providers.walden_sheet_grid import CLUB_BLOCKED_STATES
 from app.utils.timezone import CTDateTime
 
@@ -889,6 +895,8 @@ class WaldenGolfProvider(ReservationProvider):
         # Set by _perform_login: whether the last failed login was Walden
         # rejecting the credentials, as opposed to a timeout or a changed page.
         self._login_rejected = False
+        # Likewise: whether the last login met a Cloudflare challenge page.
+        self._login_challenged = False
         self._password = password
         self.wait_strategy = WaitStrategy()
         # The tee sheet the slot finder judged from, kept from staging so a
@@ -989,8 +997,17 @@ class WaldenGolfProvider(ReservationProvider):
             return False
         return classify_response(200, page, url).outcome is LoginOutcome.REJECTED
 
+    def _met_bot_challenge(self, driver: webdriver.Chrome) -> bool:
+        """Whether the page a login timed out on is a Cloudflare challenge."""
+        try:
+            return is_bot_challenge(driver.page_source)
+        except WebDriverException:
+            return False
+
     def login_failure_message(self) -> str:
         """What a booking reports after this provider's login failed."""
+        if self._login_challenged:
+            return LOGIN_CHALLENGED_MESSAGE
         if self._login_rejected:
             return LOGIN_REJECTED_MESSAGE
         return "Failed to log in to Walden Golf"
@@ -1006,6 +1023,7 @@ class WaldenGolfProvider(ReservationProvider):
             True if login was successful, False otherwise.
         """
         self._login_rejected = False
+        self._login_challenged = False
         try:
             logger.info("Navigating to login page...")
             driver.get(self.LOGIN_URL)
@@ -1049,7 +1067,13 @@ class WaldenGolfProvider(ReservationProvider):
             return False
 
         except TimeoutException as e:
-            logger.error(f"Login timeout: {e}")
+            self._login_challenged = self._met_bot_challenge(driver)
+            if self._login_challenged:
+                logger.error(
+                    "LOGIN_CHALLENGED: Cloudflare challenge page instead of the login form"
+                )
+            else:
+                logger.error(f"Login timeout: {e}")
             self._capture_diagnostic_info(driver, f"login_failed_{_race_run_id()}")
             return False
         except WebDriverException as e:

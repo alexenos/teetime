@@ -109,6 +109,25 @@ LOGIN_REJECTED_MESSAGE = (
 )
 
 
+# What a booking reports when Walden's site answered with a Cloudflare "verify you
+# are human" page instead of the login form (2026-12-31). The bot does not try to
+# pass that check. The notice goes out about 95s before the window opens, so it
+# tells the member to book by hand while the tee time can still be won.
+LOGIN_CHALLENGED_MESSAGE = (
+    "Walden's site is asking for a human check that I can't complete. Please book this "
+    "yourself at waldengolf.com. A new day's sheet opens at 6:30 AM CT."
+)
+
+# Set by the interstitial's own script. Not "challenge-platform": Walden's
+# ordinary login page carries that too (walden_login_rejected.html).
+_CHALLENGE_MARKER = "window._cf_chl_opt"
+
+
+def is_bot_challenge(page: str) -> bool:
+    """Whether this page is Cloudflare's challenge rather than a Walden page."""
+    return _CHALLENGE_MARKER in page
+
+
 class LoginOutcome(str, Enum):
     """What a login check established."""
 
