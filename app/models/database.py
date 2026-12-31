@@ -327,6 +327,29 @@ class EarlyWarningRecord(Base):
     sent_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class LoginCheckRecord(Base):
+    """
+    Database model for one evening sign-in to Walden (app/observer/login_check.py).
+
+    The login-check job signs in once at 17:45 CT and appends a row; the 18:00
+    early warning reads the latest one and warns the admin when it failed or
+    when there is none for the day.
+
+    Columns:
+        id: Auto-incrementing primary key.
+        checked_at: When the check finished, naive UTC.
+        outcome: A LoginCheckOutcome value - "signed_in", "challenged", ...
+        detail: What it saw, for a post-mortem. No member identifiers.
+    """
+
+    __tablename__ = "login_checks"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    checked_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    outcome = Column(String(32), nullable=False)
+    detail = Column(Text, nullable=True)
+
+
 def _normalize_database_url(url: str) -> str:
     """Point a bare sqlite:// URL at the async driver, leaving others alone."""
     # Count of 1: only the scheme is being rewritten. A database path may itself

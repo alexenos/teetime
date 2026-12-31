@@ -858,6 +858,30 @@ variable "observer_memory" {
   }
 }
 
+variable "login_check_enabled" {
+  description = <<-EOT
+    Whether the evening login check (terraform/login_check.tf) signs in to
+    Walden each day. Off destroys the Cloud Scheduler entry and keeps the job,
+    which can still be run by hand. While it is off, the 18:00 early warning
+    tells the admin each evening before a race that the login is untested.
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "login_check_schedule" {
+  description = <<-EOT
+    Cron schedule for the evening login check, in var.timezone.
+
+    17:45: before the 18:00 early warning that reads its result, and twelve
+    hours from the race. Keep it before 18:00 and well away from 06:15-06:45,
+    where a sign-in on the same member's login could share the morning with
+    the observer's and the racer's.
+  EOT
+  type        = string
+  default     = "45 17 * * *"
+}
+
 variable "racer_fanout_enabled" {
   description = <<-EOT
     Race the 6:30 AM window as the racer job (terraform/racer.tf), one task per

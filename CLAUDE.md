@@ -68,7 +68,7 @@ A routine build reports `0 added, 3 changed, 0 destroyed`; a build that also
 changed infrastructure reports more. #220 merged at 2026-09-27T02:06Z and the
 apply at 02:11Z shows `+ "docs/**"` with `4 changed`.
 
-**Three GCP resources, not one.** A Cloud Logging query scoped to the service
+**Four GCP resources, not one.** A Cloud Logging query scoped to the service
 alone returns a valid zero-row result on a morning when the race ran. That
 result is indistinguishable from a morning with no booking. This produced a
 misdiagnosed race report on 2026-09-15.
@@ -78,6 +78,11 @@ misdiagnosed race report on 2026-09-15.
 | `teetime` | Cloud Run service | `cloud_run_revision` |
 | `teetime-racer` | Cloud Run job | `cloud_run_job` |
 | `teetime-observer` | Cloud Run job | `cloud_run_job` |
+| `teetime-login-check` | Cloud Run job | `cloud_run_job` |
+
+`teetime-login-check` signs in to Walden once at 17:45 CT and records the
+outcome for the 18:00 early warning (`app/observer/login_check.py`). Its
+`LOGIN_CHECK:` lines are not race-morning evidence.
 
 **One container supports one Chrome.** `cloud_run_memory` is 2Gi; a browser
 with a loaded tee sheet measures ~1GiB; `cloud_run_max_instances` is 1.

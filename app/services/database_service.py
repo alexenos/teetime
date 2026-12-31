@@ -16,6 +16,7 @@ from app.models.database import (
     AsyncSessionLocal,
     BookingRecord,
     EarlyWarningRecord,
+    LoginCheckRecord,
     SessionRecord,
     TeeSheetGridRecord,
     engine,
@@ -545,6 +546,36 @@ class DatabaseService:
                 slots=slots_from_json(record.slots_json),  # type: ignore[arg-type]
                 captured_at=record.captured_at,  # type: ignore[arg-type]
             )
+
+    async def ensure_login_check_table(self) -> None:
+        """Create the login-check table if this database does not have it yet.
+
+        For the same reason as ensure_tee_sheet_grid_table: the login-check job
+        can run before the service has started on a new revision.
+        """
+        async with engine.begin() as conn:
+            await conn.run_sync(LoginCheckRecord.__table__.create, checkfirst=True)  # type: ignore[attr-defined]
+
+    async def record_login_check(self, outcome: str, detail: str) -> None:
+        """Append one evening sign-in's outcome."""
+        async with AsyncSessionLocal() as db:
+            db.add(LoginCheckRecord(outcome=outcome, detail=detail))
+            await db.commit()
+
+    async def get_latest_login_check(self, since: datetime) -> tuple[str, str, datetime] | None:
+        """The latest check at or after ``since`` (naive UTC): outcome, detail, when."""
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                select(LoginCheckRecord)
+                .where(LoginCheckRecord.checked_at >= since)
+                .order_by(LoginCheckRecord.checked_at.desc(), LoginCheckRecord.id.desc())
+                .limit(1)
+            )
+            record = result.scalar_one_or_none()
+            if record is None:
+                return None
+            checked_at: datetime = record.checked_at  # type: ignore[assignment]
+            return str(record.outcome), str(record.detail or ""), checked_at
 
     async def get_upcoming_bookings(self, after: date) -> list[TeeTimeBooking]:
         """Bookings for a date after ``after`` that have not raced yet (#572).

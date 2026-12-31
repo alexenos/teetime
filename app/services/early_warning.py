@@ -25,6 +25,16 @@ the observer runs only on race mornings, reading the watched date and the
 seven after it. A date nobody has read since it closed produces no warning.
 That is a limit of the data source, not of the check.
 
+One check is about the system rather than a booking, and goes to the admin
+(``TELEGRAM_ADMIN_USER_ID``) rather than to members:
+
+``login_failed`` / ``login_unchecked``
+    Something races at the next window, and the 17:45 login check
+    (app/observer/login_check.py, ``login_checks``) either could not sign in to
+    Walden or left no result today. 2026-12-31's race was lost to a Cloudflare
+    challenge on the login page that nothing saw until 06:28. Sent at most
+    once a day per kind. A pass is not a promise about 06:28: see that module.
+
 Adding a detector: write an ``async def`` taking a booking and returning a
 ``EarlyWarning`` or None, and add it to ``DETECTORS``. Its ``kind`` is the dedupe
 key, so keep it stable.
@@ -46,6 +56,23 @@ from app.utils.timezone import CTDateTime
 logger = logging.getLogger(__name__)
 
 SHEET_UNAVAILABLE = "sheet_unavailable"
+LOGIN_FAILED = "login_failed"
+LOGIN_UNCHECKED = "login_unchecked"
+
+# What the admin is told for each failed login-check outcome
+# (app/observer/login_check.py, LoginCheckOutcome). Mirrored as strings rather
+# than imported: that module is the observer's and links Selenium.
+_LOGIN_FAILURE_REASONS = {
+    "challenged": (
+        'Walden\'s site showed a Cloudflare "verify you are human" page instead of the login form'
+    ),
+    "form_missing": "the login form never appeared",
+    "not_signed_in": (
+        "the sign-in was submitted and the site stayed signed out (a changed password is one cause)"
+    ),
+    "no_login": "the member who races first has no Walden login on file",
+    "browser_error": "Chrome failed before the sign-in finished",
+}
 
 
 @dataclass(frozen=True)
@@ -126,6 +153,106 @@ async def detect_sheet_unavailable(booking: TeeTimeBooking) -> EarlyWarning | No
 DETECTORS: tuple[Detector, ...] = (detect_sheet_unavailable,)
 
 
+def _login_warning_key(today: date) -> str:
+    """The early_warnings ``booking_id`` that dedupes a day's login warning.
+
+    Not a booking: the login check is about the system, so its warning is keyed
+    by the day it covers. The table's unique (booking_id, kind) is what stops a
+    retried run sending it twice.
+    """
+    return f"login-check:{today.isoformat()}"
+
+
+def _start_of_day_utc(day: date) -> datetime:
+    """Midnight CT at the start of ``day``, as naive UTC like checked_at."""
+    start = datetime.combine(day, time(0, 0), tzinfo=CTDateTime.CT_TZ)
+    return start.astimezone(UTC).replace(tzinfo=None)
+
+
+async def detect_login_failure(today: date) -> tuple[EarlyWarning, int] | None:
+    """Warn when tomorrow's race has a login that this evening's check could not use.
+
+    Returns the warning and how many bookings race at the next window, or None
+    when nothing races then or the check signed in.
+    """
+    window = datetime.combine(
+        today + timedelta(days=1),
+        time(settings.booking_open_hour, settings.booking_open_minute),
+    )
+    racing = len(await database_service.get_due_bookings(window))
+    if racing == 0:
+        return None
+    count = "1 booking races" if racing == 1 else f"{racing} bookings race"
+
+    latest = await database_service.get_latest_login_check(_start_of_day_utc(today))
+    if latest is not None and latest[0] == "signed_in":
+        return None
+
+    if latest is None or latest[0] not in _LOGIN_FAILURE_REASONS:
+        outcome = latest[0] if latest is not None else "none"
+        message = (
+            f"Teetime's 5:45 PM login check left no sign-in result today (outcome: "
+            f"{outcome}), so the login for tomorrow's race is untested. {count} at "
+            f"{window:%I:%M %p} CT tomorrow."
+        )
+        return (
+            EarlyWarning(
+                kind=LOGIN_UNCHECKED,
+                message=message,
+                detail=f"outcome={outcome} racing={racing}",
+            ),
+            racing,
+        )
+
+    outcome, detail, _ = latest
+    message = (
+        f"Teetime couldn't sign in to Walden at 5:45 PM: {_LOGIN_FAILURE_REASONS[outcome]}. "
+        f"{count} at {window:%I:%M %p} CT tomorrow and will fail the same way "
+        f"if this doesn't clear. Details: {detail or 'none'}"
+    )
+    return (
+        EarlyWarning(
+            kind=LOGIN_FAILED,
+            message=message,
+            detail=f"outcome={outcome} racing={racing} {detail}".strip(),
+        ),
+        racing,
+    )
+
+
+async def _warn_admin_about_login(today: date, result: EarlyWarningResult) -> None:
+    """Send the login warning, if any, to the admin once. Errors go in ``result``."""
+    found = await detect_login_failure(today)
+    if found is None:
+        return
+    warning, _ = found
+    key = _login_warning_key(today)
+    if await database_service.has_early_warning(key, warning.kind):
+        result.already_sent += 1
+        return
+    admin = settings.telegram_admin_id()
+    if not admin:
+        result.errors.append(f"{key}: {warning.kind} not sent: TELEGRAM_ADMIN_USER_ID is unset")
+        logger.error(
+            "EARLY_WARNING: %s not sent - no admin to send it to (%s)",
+            warning.kind,
+            warning.detail,
+        )
+        return
+    if isinstance(sms_service.provider_for("telegram"), MockSMSProvider):
+        result.errors.append(f"{key}: {warning.kind} not sent: no Telegram credentials")
+        logger.error("EARLY_WARNING: %s not sent - Telegram has no credentials", warning.kind)
+        return
+    delivered = await sms_service.send_sms(admin, warning.message, channel="telegram")
+    if delivered is None:
+        result.errors.append(f"{key}: {warning.kind} not delivered")
+        logger.warning("EARLY_WARNING: %s not delivered; will retry next run", warning.kind)
+        return
+    await database_service.record_early_warning(key, warning.kind, warning.detail)
+    result.sent[warning.kind] = result.sent.get(warning.kind, 0) + 1
+    logger.warning("EARLY_WARNING: %s sent to the admin (%s)", warning.kind, warning.detail)
+
+
 async def run_early_warning(today: date) -> EarlyWarningResult:
     """Run every detector over every booking for a date after ``today``.
 
@@ -197,6 +324,11 @@ async def run_early_warning(today: date) -> EarlyWarningResult:
                     "EARLY_WARNING: %s failed for booking %s", detector.__name__, booking.id
                 )
                 result.errors.append(f"{booking.id}: {detector.__name__}: {e}")
+    try:
+        await _warn_admin_about_login(today, result)
+    except Exception as e:  # noqa: BLE001 - the booking warnings above still stand
+        logger.exception("EARLY_WARNING: the login check could not be read")
+        result.errors.append(f"login check: {e}")
     logger.info(
         "EARLY_WARNING: checked %d booking(s); sent %s; %d already sent; %d error(s)",
         result.checked,
