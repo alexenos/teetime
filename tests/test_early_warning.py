@@ -33,6 +33,12 @@ async def db(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[async_sessionmake
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def no_login_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about booking warnings; the login check has its own file."""
+    monkeypatch.setattr(early_warning, "detect_login_failure", AsyncMock(return_value=None))
+
+
 @pytest.fixture
 def send(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     mock = AsyncMock(return_value="msg-1")

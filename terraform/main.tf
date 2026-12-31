@@ -773,6 +773,8 @@ resource "google_cloud_scheduler_job" "purge_expired" {
 # club's site - leaves about twelve hours to fix or tell members before the next
 # morning's 06:28 race. It runs long after the observer (06:25) has recorded the
 # day's sheet grids, and it uses no browser, so it cannot contend with the racer.
+# It also reads the 17:45 login check's result (terraform/login_check.tf) and
+# tells the admin when the sign-in failed or did not happen.
 resource "google_cloud_scheduler_job" "early_warning" {
   name             = "${local.service_name}-early-warning"
   description      = "Warn members about bookings that cannot succeed (issue #572)"

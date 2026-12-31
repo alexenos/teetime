@@ -45,6 +45,7 @@ class TestNoReservePathIsLinkedIn:
             """
             import sys
             import app.observer.run
+            import app.observer.login_check
 
             banned = [
                 name
