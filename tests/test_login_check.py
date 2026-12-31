@@ -171,6 +171,51 @@ class TestSignIn:
         assert result.outcome is LoginCheckOutcome.NOT_SIGNED_IN
         upload.assert_not_called()
 
+    def test_a_missing_form_with_no_bucket_is_still_named(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = self._driver("<html>maintenance</html>")
+        monkeypatch.setattr(login_check.sheet, "create_driver", lambda: driver)
+        monkeypatch.setattr(login_check.sheet, "log_in", lambda *_: False)
+        monkeypatch.delenv("DEBUG_ARTIFACTS_BUCKET", raising=False)
+
+        result = login_check._sign_in("123", "pw")
+
+        assert result.outcome is LoginCheckOutcome.FORM_MISSING
+        assert "page=" not in result.detail
+
+    def test_a_failed_upload_does_not_lose_the_outcome(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = self._driver(f"<script>{CHALLENGE_MARKER}={{}}</script>")
+        monkeypatch.setattr(login_check.sheet, "create_driver", lambda: driver)
+        monkeypatch.setattr(login_check.sheet, "log_in", lambda *_: False)
+        monkeypatch.setenv("DEBUG_ARTIFACTS_BUCKET", "bucket")
+        monkeypatch.setattr(
+            login_check.artifacts, "upload_bytes", MagicMock(side_effect=RuntimeError("503"))
+        )
+
+        result = login_check._sign_in("123", "pw")
+
+        assert result.outcome is LoginCheckOutcome.CHALLENGED
+        assert "page=" not in result.detail
+
+    def test_an_unreadable_page_is_a_browser_error_and_quit_failing_is_survived(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = MagicMock()
+        type(driver).page_source = property(
+            lambda self: (_ for _ in ()).throw(WebDriverException("gone"))
+        )
+        driver.quit.side_effect = RuntimeError("already dead")
+        monkeypatch.setattr(login_check.sheet, "create_driver", lambda: driver)
+        monkeypatch.setattr(login_check.sheet, "log_in", lambda *_: False)
+
+        result = login_check._sign_in("123", "pw")
+
+        assert result.outcome is LoginCheckOutcome.BROWSER_ERROR
+        driver.quit.assert_called_once()
+
     def test_chrome_that_will_not_start_is_a_browser_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -242,6 +287,32 @@ class TestCheckLogin:
         assert result.outcome is LoginCheckOutcome.NOTHING_DUE
         sign_in.assert_not_called()
         assert not login_check.failed(result)
+
+
+class TestMain:
+    @pytest.mark.parametrize(
+        ("outcome", "code"),
+        [
+            (LoginCheckOutcome.SIGNED_IN, 0),
+            (LoginCheckOutcome.NOTHING_DUE, 0),
+            (LoginCheckOutcome.CHALLENGED, 1),
+        ],
+    )
+    def test_the_exit_code_says_whether_the_login_failed(
+        self, monkeypatch: pytest.MonkeyPatch, outcome: LoginCheckOutcome, code: int
+    ) -> None:
+        monkeypatch.setattr(
+            login_check, "check_login", AsyncMock(return_value=LoginCheckResult(outcome, ""))
+        )
+        assert login_check.main() == code
+
+    def test_a_run_that_could_not_record_exits_non_zero(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            login_check, "check_login", AsyncMock(side_effect=RuntimeError("db down"))
+        )
+        assert login_check.main() == 1
 
 
 # --- the warning -------------------------------------------------------------
@@ -317,3 +388,54 @@ async def test_no_admin_is_an_error_not_a_silent_skip(
     assert not await database_service.has_early_warning(
         f"login-check:{TODAY.isoformat()}", LOGIN_FAILED
     )
+
+
+@pytest.mark.asyncio
+async def test_telegram_with_no_credentials_is_an_error(
+    db: async_sessionmaker, send: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.providers.mock_sms_provider import MockSMSProvider
+
+    await _racing_tomorrow(db)
+    await _checked(db, "challenged")
+    monkeypatch.setattr(
+        early_warning.sms_service, "provider_for", MagicMock(return_value=MockSMSProvider())
+    )
+
+    result = await run_early_warning(TODAY)
+
+    assert result.sent == {} and any("no Telegram credentials" in e for e in result.errors)
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_undelivered_warning_is_retried_next_run(
+    db: async_sessionmaker, send: AsyncMock
+) -> None:
+    await _racing_tomorrow(db)
+    await _checked(db, "challenged")
+    send.return_value = None
+
+    first = await run_early_warning(TODAY)
+    send.return_value = "msg-2"
+    second = await run_early_warning(TODAY)
+
+    assert first.sent == {} and any("not delivered" in e for e in first.errors)
+    assert second.sent == {LOGIN_FAILED: 1}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_login_check_is_an_error_not_a_crash(
+    db: async_sessionmaker, send: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _racing_tomorrow(db)
+    monkeypatch.setattr(
+        early_warning.database_service,
+        "get_latest_login_check",
+        AsyncMock(side_effect=RuntimeError("no such table")),
+    )
+
+    result = await run_early_warning(TODAY)
+
+    assert any(e.startswith("login check:") for e in result.errors)
+    send.assert_not_awaited()
