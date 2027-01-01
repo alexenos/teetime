@@ -534,6 +534,32 @@ class TestBrowserLoginCheck:
         check = await member_setup._browser_login_check(LOGIN, PASSWORD)
         assert check.outcome is LoginOutcome.UNKNOWN
 
+    async def test_waits_for_the_single_browser_slot(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from app.services.booking_service import booking_service
+
+        started = asyncio.Event()
+
+        async def login() -> bool:
+            started.set()
+            return True
+
+        provider = MagicMock()
+        provider.login = AsyncMock(side_effect=login)
+        monkeypatch.setattr(
+            "app.providers.walden_provider.WaldenGolfProvider", lambda *args: provider
+        )
+
+        async with booking_service.browser_slot_held("in-flight booking"):
+            task = asyncio.create_task(member_setup._browser_login_check(LOGIN, PASSWORD))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            assert not started.is_set()
+
+        check = await task
+        assert started.is_set()
+        assert check.outcome is LoginOutcome.ACCEPTED
+        assert not booking_service._browser_slot.locked()
+
 
 class TestConcurrency:
     """One member's check-then-save is serialized with itself and with forgetting."""

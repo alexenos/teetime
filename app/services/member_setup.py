@@ -272,10 +272,12 @@ async def _browser_login_check(login: str, password: str) -> LoginCheck:
     # Imported here: it pulls in Selenium, which the common HTTP path does not
     # need (the same reason scripts/probe_http_login.py imports it lazily).
     from app.providers.walden_provider import WaldenGolfProvider
+    from app.services.booking_service import booking_service
 
     provider = WaldenGolfProvider(login, password)
     try:
-        accepted = await provider.login()
+        async with booking_service.browser_slot_held("member setup login check"):
+            accepted = await provider.login()
     except Exception:  # noqa: BLE001 - a browser that cannot start is UNKNOWN, not a crash
         logger.warning("Browser login check could not run", exc_info=True)
         return LoginCheck(LoginOutcome.UNKNOWN, "the browser login could not run")

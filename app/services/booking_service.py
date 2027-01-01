@@ -448,7 +448,7 @@ class BookingService:
             await provider.close()
 
     @asynccontextmanager
-    async def _browser_slot_held(self, label: str) -> AsyncIterator[None]:
+    async def browser_slot_held(self, label: str) -> AsyncIterator[None]:
         """Hold the process's single browser slot for one provider session.
 
         Wrap the provider call itself rather than the caller, so a run that
@@ -1265,7 +1265,7 @@ class BookingService:
             provider = await self._provider_for(phone_number)
             if provider is None:
                 return None
-            async with self._browser_slot_held(f"availability {request.requested_date}"):
+            async with self.browser_slot_held(f"availability {request.requested_date}"):
                 times = await provider.get_available_times(request.requested_date)
             # The provider returns [] for a failed login or date selection as
             # well as for a full sheet. A sheet the window has opened on is never
@@ -2181,7 +2181,7 @@ class BookingService:
                 )
                 return CancelOutcome.NOT_CANCELLED
 
-            async with self._browser_slot_held(f"cancellation {cancellation_id}"):
+            async with self.browser_slot_held(f"cancellation {cancellation_id}"):
                 success = await provider.cancel_booking(cancellation_id)
 
         except Exception as e:
@@ -2305,7 +2305,7 @@ class BookingService:
             provider = await self._provider_for(booking.phone_number)
             if provider is None:
                 return None
-            async with self._browser_slot_held(f"reservation check {booking.id}"):
+            async with self.browser_slot_held(f"reservation check {booking.id}"):
                 return await provider.reservation_exists(
                     booking.request.requested_date, self._held_time(booking)
                 )
@@ -3255,7 +3255,7 @@ class BookingService:
             ]
 
             try:
-                async with self._browser_slot_held(f"batch {target_date} x{len(batch_requests)}"):
+                async with self.browser_slot_held(f"batch {target_date} x{len(batch_requests)}"):
                     batch_result = await provider.book_multiple_tee_times(
                         target_date=target_date,
                         requests=batch_requests,
