@@ -30,8 +30,11 @@ Cloud Logging keeps Data Access logs for 30 days by default.
 ```bash
 gcloud logging read 'protoPayload.serviceName="cloudkms.googleapis.com" AND protoPayload.methodName="Decrypt"' \
   --freshness=30d \
-  --format="table(timestamp,protoPayload.authenticationInfo.principalEmail,protoPayload.resourceName)"
+  --format="table(timestamp,protoPayload.authenticationInfo.principalEmail,protoPayload.status.code,protoPayload.resourceName)"
 ```
+
+A failed decrypt is logged too, with a non-empty `status.code` (7 is permission
+denied). A row with an empty code is a decrypt that succeeded.
 
 **Expected principals:**
 - `teetime-run@...`: the service and the racer, reading a login to book.
@@ -64,9 +67,9 @@ race went fine.**
 copy can be read with the hand-made key, and that leaves no audit record.
 Two consequences:
 
-- **It ends at step 6 below.** Once the key is retired, no copy is written,
+- **It ends at steps 6 and 7 below.** Once the key is retired, no copy is written,
   and `clear-fallbacks` deletes the existing ones.
-- **Invite new members only after step 6.** Until then, their login would
+- **Invite new members only after step 7.** Until then, their login would
   get a copy readable with the key the maintainer holds.
 
 ## Moving logins to the KMS key
@@ -100,23 +103,51 @@ Two consequences:
    database, the same way the script was run before.
 5. **Run on KMS for a few mornings, then check that no race needed the
    fallback** (the `CREDENTIAL_FALLBACK` query above should return nothing).
+   An empty result alone does not show KMS working: the Decrypt query under
+   "Who has read a login" must show a successful decrypt (empty `status.code`)
+   by `teetime-run@`. A failed read with no fallback copy raises without a
+   `CREDENTIAL_FALLBACK` line, so a listed principal alone is not enough.
+   **Check the observer separately:** it decrypts as its own account, so a
+   racer decrypt says nothing about it. On a morning the observer ran, the
+   same query must show a successful decrypt by `teetime-observer@`. After the retirement an observer that cannot decrypt
+   exits before capturing anything, and that morning's sheet is lost.
 6. **Retire the Fernet key.** First delete the fallback copies:
 
    ```bash
    poetry run python scripts/add_walden_credential.py clear-fallbacks
    ```
 
-   Then a follow-up change removes
-   `CREDENTIAL_ENCRYPTION_KEY` from `terraform/main.tf`, which deletes the
-   secret and its versions. It must also loosen the precondition that ties
-   `admin_proxy_enabled` to `credential_store_enabled`.
-   Delete any local copy in `.env` as well. Until then, the old key could still decrypt those
-   members' **old** ciphertexts, if anyone kept a database backup.
-7. **Then remove the "One exception, for now" paragraph from
+   Then merge the retirement PR. It removes
+   `CREDENTIAL_ENCRYPTION_KEY` from `terraform/main.tf`, which deletes the secret
+   and its versions, drops `credential_store_enabled`, and ties
+   `admin_proxy_enabled` to `credential_kms_enabled` instead. **Delete any local
+   copy of the key in `.env` as well**: until it is gone everywhere, the old key
+   could still decrypt old ciphertexts from a database backup.
+7. **Clear the fallback copies again once the apply has finished.** Until the
+   new revision serves, the old one still has the key mounted and writes a
+   Fernet copy for any login saved after the first `clear-fallbacks`
+   (`credential_service.set_credentials`). Cloud Run lets the old revision
+   finish requests already in flight after traffic moves, so wait until the
+   service shows the new revision at 100% of traffic and a few minutes have
+   passed with no request on the old one. Then run `clear-fallbacks` again,
+   and `list`: every row must read `fallback=no`.
+8. **Then remove the "One exception, for now" paragraph from
    `docs/privacy.md`,** in a separate change, once the build log shows the
-   step 6 apply succeeded and every local copy of the key is gone. Not in the
+   step 6 apply succeeded, step 7 has run and every local copy of the key is
+   gone. Not in the
    same change: `docs/` publishes on merge even if the build fails, so the page
    could stop disclosing a key that is still mounted.
+
+## After the retirement
+
+- **Production reads member logins only through KMS.** The Fernet code path
+  remains for local development, where no KMS key is configured. In
+  production it has no key, so it can neither write a copy nor read one.
+- **No fallback copy is written.** If KMS fails at race time, that member's
+  booking fails loudly, the same as any other credential problem, and the
+  member is told.
+- **`list`** still reports each row's encryption. A `fernet` row now means a
+  login nothing in production can read: ask that member to `/login` again.
 
 ## Mechanics
 
