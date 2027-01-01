@@ -65,8 +65,10 @@ resource "google_cloud_run_v2_job" "racer" {
       containers {
         image = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${local.service_name}/${local.service_name}:latest"
 
-        # The image is the booking service's, whose CMD starts uvicorn.
-        command = ["python", "-m", "app.racer"]
+        # The image is the booking service's, whose CMD starts uvicorn. A job
+        # command replaces the image ENTRYPOINT, so /entrypoint.sh is named
+        # explicitly: it starts Xvfb for the headed Chrome the login needs.
+        command = ["/entrypoint.sh", "python", "-m", "app.racer"]
 
         resources {
           limits = {
