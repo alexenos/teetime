@@ -4,12 +4,14 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time as time_module
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any, TypeVar
 
 import google.auth
@@ -24,13 +26,10 @@ from selenium.common.exceptions import (
     TimeoutException,
     WebDriverException,
 )
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import Select, WebDriverWait
-from webdriver_manager.chrome import ChromeDriverManager
 
 from app.config import settings
 from app.providers import walden_date_selection
@@ -41,8 +40,14 @@ from app.providers.base import (
     BookingResult,
     ReservationProvider,
 )
+from app.providers.browser import (
+    cloudflare_challenge_active,
+    create_driver,
+    settle_after_login_submit,
+    wait_for_login_form,
+)
 from app.providers.wait_helper import WaitStrategy
-from app.providers.walden_consent import click_past_overlay, hide_consent_banner
+from app.providers.walden_consent import click_past_overlay
 from app.providers.walden_dom_schema import DOM
 from app.providers.walden_http import PrimeFacesSession, visible_text
 from app.providers.walden_http_booker import (
@@ -918,40 +923,8 @@ class WaldenGolfProvider(ReservationProvider):
         await self.close()
 
     def _create_driver(self) -> webdriver.Chrome:
-        """Create a headless Chrome WebDriver instance."""
-        options = Options()
-        options.add_argument("--headless=new")
-        options.add_argument("--no-sandbox")
-        options.add_argument("--disable-setuid-sandbox")
-        options.add_argument("--disable-dev-shm-usage")
-        options.add_argument("--disable-gpu")
-        options.add_argument("--window-size=1920,1080")
-        options.add_argument("--disable-blink-features=AutomationControlled")
-        options.add_experimental_option("excludeSwitches", ["enable-automation"])
-        options.add_experimental_option("useAutomationExtension", False)
-
-        # Check for ChromeDriver path from environment variable first,
-        # then fall back to ChromeDriverManager for automatic version management
-        chromedriver_path = os.environ.get("CHROMEDRIVER_PATH")
-        if chromedriver_path and os.path.exists(chromedriver_path):
-            service = Service(chromedriver_path)
-        else:
-            service = Service(ChromeDriverManager().install())
-        driver = webdriver.Chrome(service=service, options=options)
-
-        driver.execute_cdp_cmd(
-            "Page.addScriptToEvaluateOnNewDocument",
-            {
-                "source": """
-                Object.defineProperty(navigator, 'webdriver', {
-                    get: () => undefined
-                })
-            """
-            },
-        )
-        hide_consent_banner(driver)
-
-        return driver
+        """Create a Chrome WebDriver instance (app.providers.browser.create_driver)."""
+        return create_driver()
 
     async def login(self) -> bool:
         """
@@ -1008,36 +981,46 @@ class WaldenGolfProvider(ReservationProvider):
         self._login_rejected = False
         try:
             logger.info("Navigating to login page...")
-            driver.get(self.LOGIN_URL)
+            # Cloudflare's post-submit challenge clears on its own only some of
+            # the time (about half the probes on 2026-12-31). One fresh attempt
+            # is cheap insurance; a second stuck challenge fails as before.
+            for attempt in (1, 2):
+                driver.get(self.LOGIN_URL)
 
-            wait = WebDriverWait(driver, 15)
-            member_input = wait.until(
-                expected_conditions.presence_of_element_located(
-                    (By.NAME, DOM.LOGIN.member_input_name)
-                )
-            )
+                wait = WebDriverWait(driver, 15)
+                member_input = wait_for_login_form(driver, log_prefix="LOGIN")
 
-            password_input = driver.find_element(By.NAME, DOM.LOGIN.password_input_name)
+                password_input = driver.find_element(By.NAME, DOM.LOGIN.password_input_name)
 
-            logger.info("Entering credentials...")
-            member_input.clear()
-            member_input.send_keys(self._member_number)
+                logger.info("Entering credentials...")
+                member_input.clear()
+                member_input.send_keys(self._member_number)
 
-            password_input.clear()
-            password_input.send_keys(self._password)
+                password_input.clear()
+                password_input.send_keys(self._password)
 
-            submit_button = driver.find_element(By.CSS_SELECTOR, DOM.LOGIN.submit_button)
-            current_url = driver.current_url
-            click_past_overlay(driver, submit_button, log_prefix="LOGIN")
+                submit_button = driver.find_element(By.CSS_SELECTOR, DOM.LOGIN.submit_button)
+                current_url = driver.current_url
+                click_past_overlay(driver, submit_button, log_prefix="LOGIN")
 
-            try:
-                wait.until(expected_conditions.url_changes(current_url))
-            except TimeoutException:
-                pass
+                try:
+                    wait.until(expected_conditions.url_changes(current_url))
+                except TimeoutException:
+                    pass
 
-            if "login" not in driver.current_url.lower() or "home" in driver.current_url.lower():
-                logger.info(f"Login successful. Current URL: {driver.current_url}")
-                return True
+                settle_after_login_submit(driver, log_prefix="LOGIN")
+
+                if (
+                    "login" not in driver.current_url.lower()
+                    or "home" in driver.current_url.lower()
+                ):
+                    logger.info(f"Login successful. Current URL: {driver.current_url}")
+                    return True
+
+                if attempt == 1 and cloudflare_challenge_active(driver):
+                    logger.info("LOGIN: Cloudflare challenge did not clear; retrying once")
+                    continue
+                break
 
             self._login_rejected = self._walden_rejected_login(driver)
             logger.error(
@@ -5190,6 +5173,32 @@ class WaldenGolfProvider(ReservationProvider):
         )
         return None
 
+    def _save_diagnostics_locally(
+        self, driver: webdriver.Chrome, context: str, timestamp: str
+    ) -> None:
+        """Save the page and a screenshot under the system temp folder.
+
+        Not a fixed ``/tmp``, which does not exist on Windows, and not the
+        repository: a saved page can name club members.
+
+        The HTML is written first, and a refused screenshot is only logged, so
+        the page is kept even when the browser cannot be photographed.
+        """
+        folder = Path(tempfile.gettempdir()) / "teetime-debug"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = f"walden_debug_{context}_{timestamp}"
+
+        html_path = folder / f"{stem}.html"
+        html_path.write_text(driver.page_source, encoding="utf-8", errors="replace")
+        logger.info(f"Saved debug HTML to {html_path}")
+
+        screenshot_path = folder / f"{stem}.png"
+        # save_screenshot reports a file error by returning False, not by raising.
+        if driver.save_screenshot(str(screenshot_path)):
+            logger.info(f"Saved debug screenshot to {screenshot_path}")
+        else:
+            logger.warning(f"Could not save debug screenshot to {screenshot_path}")
+
     def _capture_diagnostic_info(self, driver: webdriver.Chrome, context: str) -> None:
         """
         Capture diagnostic information (screenshot and page source) on failure.
@@ -5227,29 +5236,12 @@ class WaldenGolfProvider(ReservationProvider):
                     logger.info(f"Saved debug HTML to {html_uri}")
 
                 except Exception as upload_error:
-                    screenshot_path = f"/tmp/walden_debug_{context}_{timestamp}.png"
-                    html_path = f"/tmp/walden_debug_{context}_{timestamp}.html"
-
-                    driver.save_screenshot(screenshot_path)
-                    logger.info(f"Saved debug screenshot to {screenshot_path}")
-
-                    with open(html_path, "w", encoding="utf-8") as f:
-                        f.write(driver.page_source)
-                    logger.info(f"Saved debug HTML to {html_path}")
-
+                    self._save_diagnostics_locally(driver, context, timestamp)
                     logger.warning(
                         f"Failed to upload diagnostic artifacts to GCS bucket '{bucket_name}': {upload_error}"
                     )
             else:
-                screenshot_path = f"/tmp/walden_debug_{context}_{timestamp}.png"
-                html_path = f"/tmp/walden_debug_{context}_{timestamp}.html"
-
-                driver.save_screenshot(screenshot_path)
-                logger.info(f"Saved debug screenshot to {screenshot_path}")
-
-                with open(html_path, "w", encoding="utf-8") as f:
-                    f.write(driver.page_source)
-                logger.info(f"Saved debug HTML to {html_path}")
+                self._save_diagnostics_locally(driver, context, timestamp)
                 logger.info("DEBUG_ARTIFACTS_BUCKET not set; remote artifact upload disabled")
 
         except Exception as e:

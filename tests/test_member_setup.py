@@ -9,6 +9,7 @@ import time
 import urllib.parse
 from datetime import date
 from datetime import time as dtime
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -29,7 +30,7 @@ from app.providers.telegram_provider import (
     parse_bot_command,
     validate_init_data,
 )
-from app.providers.walden_http_login import LoginCheck, LoginOutcome
+from app.providers.walden_http_login import LOGIN_REJECTED_MESSAGE, LoginCheck, LoginOutcome
 from app.services import database_service as database_service_module
 from app.services import member_setup, pseudonyms, telegram_members
 from app.services.credential_service import credential_service
@@ -130,7 +131,13 @@ def walden_says(monkeypatch: pytest.MonkeyPatch, *outcomes: LoginOutcome) -> lis
         asked.append((login, password))
         return LoginCheck(queue.pop(0) if len(queue) > 1 else queue[0], "scripted")
 
+    async def fake_browser_check(login: str, password: str) -> LoginCheck:
+        # The Cloudflare fallback is a second Walden check; scripted tests
+        # answer it UNKNOWN unless a test says otherwise.
+        return LoginCheck(LoginOutcome.UNKNOWN, "scripted")
+
     monkeypatch.setattr(member_setup, "check_login", fake_check)
+    monkeypatch.setattr(member_setup, "_browser_login_check", fake_browser_check)
     return asked
 
 
@@ -350,6 +357,34 @@ class TestSubmitLogin:
         assert result.status is SubmitStatus.UNKNOWN
         assert await credential_service.get_owner(str(MEMBER)) is None
 
+    async def test_browser_fallback_saves_when_http_is_challenged(
+        self, monkeypatch: pytest.MonkeyPatch, test_db: None
+    ) -> None:
+        """Cloudflare answers plain HTTP with a 403; the browser check is the fallback."""
+        sent_messages(monkeypatch)
+        walden_says(monkeypatch, LoginOutcome.UNKNOWN)
+
+        async def browser_accepts(login: str, password: str) -> LoginCheck:
+            return LoginCheck(LoginOutcome.ACCEPTED, "signed in via the browser login")
+
+        monkeypatch.setattr(member_setup, "_browser_login_check", browser_accepts)
+        result = await submit_login(USER, LOGIN, PASSWORD, consent=True)
+        assert result.status is SubmitStatus.SAVED
+        assert await credential_service.get_owner(str(MEMBER)) is not None
+
+    async def test_browser_fallback_rejection_is_a_rejection(
+        self, monkeypatch: pytest.MonkeyPatch, test_db: None
+    ) -> None:
+        sent_messages(monkeypatch)
+        walden_says(monkeypatch, LoginOutcome.UNKNOWN)
+
+        async def browser_rejects(login: str, password: str) -> LoginCheck:
+            return LoginCheck(LoginOutcome.REJECTED, "scripted")
+
+        monkeypatch.setattr(member_setup, "_browser_login_check", browser_rejects)
+        result = await submit_login(USER, LOGIN, PASSWORD, consent=True)
+        assert result.status is SubmitStatus.REJECTED
+
     async def test_replacing_a_login_resets_its_verification(
         self, monkeypatch: pytest.MonkeyPatch, test_db: None
     ) -> None:
@@ -456,6 +491,48 @@ class TestSubmitLogin:
         walden_says(monkeypatch, LoginOutcome.ACCEPTED)
         await submit_login(USER, LOGIN, PASSWORD, True)
         assert not any("racer_max_requesters" in m["message"] for m in sent)
+
+
+class TestBrowserLoginCheck:
+    """The fallback's mapping from the provider's two answers to three states."""
+
+    @staticmethod
+    def _provider(monkeypatch: pytest.MonkeyPatch, accepted: bool, message: str) -> MagicMock:
+        provider = MagicMock()
+        provider.login = AsyncMock(return_value=accepted)
+        provider.login_failure_message.return_value = message
+        monkeypatch.setattr(
+            "app.providers.walden_provider.WaldenGolfProvider", lambda *args: provider
+        )
+        return provider
+
+    async def test_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._provider(monkeypatch, True, "Failed to log in to Walden Golf")
+        check = await member_setup._browser_login_check(LOGIN, PASSWORD)
+        assert check.outcome is LoginOutcome.ACCEPTED
+
+    async def test_rejected_is_read_from_the_failure_message(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._provider(monkeypatch, False, LOGIN_REJECTED_MESSAGE)
+        check = await member_setup._browser_login_check(LOGIN, PASSWORD)
+        assert check.outcome is LoginOutcome.REJECTED
+
+    async def test_any_other_failure_is_unknown(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._provider(monkeypatch, False, "Failed to log in to Walden Golf")
+        check = await member_setup._browser_login_check(LOGIN, PASSWORD)
+        assert check.outcome is LoginOutcome.UNKNOWN
+
+    async def test_a_browser_that_cannot_start_is_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        provider = MagicMock()
+        provider.login = AsyncMock(side_effect=RuntimeError("no chrome"))
+        monkeypatch.setattr(
+            "app.providers.walden_provider.WaldenGolfProvider", lambda *args: provider
+        )
+        check = await member_setup._browser_login_check(LOGIN, PASSWORD)
+        assert check.outcome is LoginOutcome.UNKNOWN
 
 
 class TestConcurrency:
