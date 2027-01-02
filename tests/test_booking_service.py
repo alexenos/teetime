@@ -28,12 +28,14 @@ from app.services.booking_service import (
     CANCEL_RECORD_ATTEMPTS,
     MEMBER_ERROR_MAX_LEN,
     NOTIFY_MAX_ATTEMPTS,
+    RACE_FREEZE_MESSAGE,
     BookingService,
     CancelOutcome,
     _member_safe_error,
     describe_slot_agreement,
 )
 from app.services.credential_service import (
+    CredentialOwner,
     WaldenCredentialRequiredError,
     WaldenCredentials,
 )
@@ -2460,6 +2462,164 @@ class TestOriginChannelRouting:
         assert len(mock_create.await_args_list) == len(requests)
         assert all(call.args[2] == "778899" for call in mock_create.await_args_list)
         assert all(call.kwargs["channel"] == "telegram" for call in mock_create.await_args_list)
+
+
+class TestConfirmMultipleBookingsReplies:
+    """What a member reads after confirming several requests (issue #507).
+
+    Each test drives ``_handle_confirm_multiple_bookings`` with ``create_booking``
+    stubbed to hand back a booking in a given state, and asserts on the reply.
+    ``_start_adhoc_bookings`` is stubbed: starting the racer job is not what is
+    under test, only what the member is told.
+    """
+
+    PHONE = "+15551234567"
+
+    @staticmethod
+    def _requests(*times: time) -> list[TeeTimeRequest]:
+        return [
+            TeeTimeRequest(requested_date=date(2025, 12, 30), requested_time=t, num_players=4)
+            for t in times
+        ]
+
+    def _session(self, requests: list[TeeTimeRequest] | None) -> UserSession:
+        return UserSession(
+            phone_number=self.PHONE,
+            state=ConversationState.AWAITING_CONFIRMATION,
+            pending_requests=requests,
+        )
+
+    @staticmethod
+    def _booking_in(status: BookingStatus, actual: time | None = None) -> Callable[..., object]:
+        async def create_booking(
+            phone_number: str, request: TeeTimeRequest, *args: object, **kwargs: object
+        ) -> TeeTimeBooking:
+            return TeeTimeBooking(
+                id=f"b{request.requested_time.hour:02d}{request.requested_time.minute:02d}",
+                phone_number=phone_number,
+                request=request,
+                status=status,
+                actual_booked_time=actual,
+            )
+
+        return create_booking
+
+    async def _confirm(
+        self,
+        booking_service: BookingService,
+        session: UserSession,
+        create_booking: Callable[..., object],
+    ) -> tuple[str, AsyncMock]:
+        start = AsyncMock()
+        with (
+            patch.object(
+                booking_service, "create_booking", new=AsyncMock(side_effect=create_booking)
+            ),
+            patch.object(booking_service, "_start_adhoc_bookings", new=start),
+        ):
+            reply = await booking_service._handle_confirm_multiple_bookings(session)
+        return reply, start
+
+    @pytest.mark.asyncio
+    async def test_nothing_pending_says_there_is_nothing_to_confirm(
+        self, booking_service: BookingService
+    ) -> None:
+        with patch.object(booking_service, "create_booking", new=AsyncMock()) as create:
+            reply = await booking_service._handle_confirm_multiple_bookings(self._session(None))
+
+        assert reply == "There's nothing to confirm. Would you like to book a tee time?"
+        create.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_race_freeze_declines_and_drops_the_requests(
+        self, booking_service: BookingService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(BookingService, "_in_race_freeze", staticmethod(lambda: True))
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+
+        with patch.object(booking_service, "create_booking", new=AsyncMock()) as create:
+            reply = await booking_service._handle_confirm_multiple_bookings(session)
+
+        assert reply == RACE_FREEZE_MESSAGE
+        create.assert_not_awaited()
+        assert session.pending_requests is None
+        assert session.state == ConversationState.IDLE
+
+    @pytest.mark.asyncio
+    async def test_immediate_success_reports_the_time_actually_booked(
+        self, booking_service: BookingService
+    ) -> None:
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+
+        reply, start = await self._confirm(
+            booking_service, session, self._booking_in(BookingStatus.SUCCESS, actual=time(8, 10))
+        )
+
+        assert "Booking confirmed! Reserved Tuesday, December 30 at 08:10 AM" in reply
+        assert "08:00 AM" not in reply
+        assert len(start.await_args.args[0]) == 2
+
+    @pytest.mark.asyncio
+    async def test_immediate_failure_says_it_failed(self, booking_service: BookingService) -> None:
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+
+        reply, _ = await self._confirm(
+            booking_service, session, self._booking_in(BookingStatus.FAILED)
+        )
+
+        assert "Booking for Tuesday, December 30 at 08:00 AM failed." in reply
+        assert "Booking for Tuesday, December 30 at 09:00 AM failed." in reply
+        assert "confirmed" not in reply
+
+    @pytest.mark.asyncio
+    async def test_immediate_in_progress_says_it_is_being_booked_now(
+        self, booking_service: BookingService
+    ) -> None:
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+
+        reply, _ = await self._confirm(
+            booking_service, session, self._booking_in(BookingStatus.IN_PROGRESS)
+        )
+
+        assert "On it - booking Tuesday, December 30 at 08:00 AM now." in reply
+        assert "failed" not in reply
+
+    @pytest.mark.asyncio
+    async def test_a_status_with_no_reply_line_says_no_bookings_were_created(
+        self, booking_service: BookingService
+    ) -> None:
+        """PENDING matches none of the immediate-booking replies, so nothing is said of it."""
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+
+        reply, _ = await self._confirm(
+            booking_service, session, self._booking_in(BookingStatus.PENDING)
+        )
+
+        assert reply == "No bookings were created."
+
+    @pytest.mark.asyncio
+    async def test_proxy_booking_names_the_member_and_where_results_go(
+        self, booking_service: BookingService
+    ) -> None:
+        target = "200000002"
+        session = self._session(self._requests(time(8, 0), time(9, 0)))
+        session.pending_proxy_target = target
+
+        with (
+            patch("app.services.booking_service.is_proxy_admin", return_value=True),
+            patch("app.services.booking_service.credential_service") as creds,
+            patch("app.services.booking_service.database_service") as db,
+        ):
+            creds.get_owner = AsyncMock(return_value=CredentialOwner(target, None, "member_b"))
+            db.get_session = AsyncMock(return_value=None)
+            reply, _ = await self._confirm(
+                booking_service, session, self._booking_in(BookingStatus.IN_PROGRESS)
+            )
+
+        parts = reply.split("\n\n")
+        assert parts[0] == "Booking for @member_b."
+        assert parts[-1] == "@member_b will get the results."
+        assert session.pending_proxy_target is None
 
 
 class TestImmediateMultiBookingRunsAsOneBatch:
