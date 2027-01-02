@@ -32,7 +32,6 @@ Two things this module does *not* do, both deliberate:
 """
 
 import logging
-import os
 import time as time_module
 from dataclasses import dataclass, field
 from datetime import date
@@ -43,15 +42,13 @@ from selenium.common.exceptions import (
     TimeoutException,
     WebDriverException,
 )
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
-from app.providers import walden_date_selection, walden_sheet_grid
+from app.providers import browser, walden_date_selection, walden_sheet_grid
 from app.providers.wait_helper import WaitStrategy
-from app.providers.walden_consent import click_past_overlay, hide_consent_banner
+from app.providers.walden_consent import click_past_overlay
 from app.providers.walden_dom_schema import DOM
 from app.providers.walden_sheet_grid import GridSlot
 
@@ -123,72 +120,56 @@ class Preparation:
 
 
 def create_driver() -> webdriver.Chrome:
-    """A headless Chrome, configured exactly as the racer configures its own.
+    """A Chrome for the observer, configured exactly as the racer's.
 
-    Same flags on purpose: the sheet the club serves can depend on the client it
-    thinks it is talking to, and a snapshot is only comparable with the racer's
-    view if both asked as the same browser.
+    Same flags on purpose - now literally the same code
+    (``app.providers.browser.create_driver``): the sheet the club serves can
+    depend on the client it thinks it is talking to, and a snapshot is only
+    comparable with the racer's view if both asked as the same browser.
     """
-    options = Options()
-    options.add_argument("--headless=new")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-setuid-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--window-size=1920,1080")
-    options.add_argument("--disable-blink-features=AutomationControlled")
-    options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    options.add_experimental_option("useAutomationExtension", False)
-
-    chromedriver_path = os.environ.get("CHROMEDRIVER_PATH")
-    if chromedriver_path and os.path.exists(chromedriver_path):
-        service = Service(chromedriver_path)
-    else:
-        from webdriver_manager.chrome import ChromeDriverManager
-
-        service = Service(ChromeDriverManager().install())
-
-    driver = webdriver.Chrome(service=service, options=options)
-    driver.execute_cdp_cmd(
-        "Page.addScriptToEvaluateOnNewDocument",
-        {"source": "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"},
-    )
-    hide_consent_banner(driver)
-    return driver
+    return browser.create_driver()
 
 
 def log_in(driver: webdriver.Chrome, member_number: str, password: str) -> bool:
     """Log the observer's own session in. Mirrors the provider's login flow."""
     try:
         logger.info("OBSERVER: navigating to the login page")
-        driver.get(LOGIN_URL)
+        # Same one-retry as the provider: Cloudflare's post-submit challenge
+        # clears on its own only some of the time.
+        for attempt in (1, 2):
+            driver.get(LOGIN_URL)
 
-        wait = WebDriverWait(driver, LOGIN_TIMEOUT_S)
-        member_input = wait.until(
-            expected_conditions.presence_of_element_located((By.NAME, DOM.LOGIN.member_input_name))
-        )
-        password_input = driver.find_element(By.NAME, DOM.LOGIN.password_input_name)
+            wait = WebDriverWait(driver, LOGIN_TIMEOUT_S)
+            member_input = browser.wait_for_login_form(driver, log_prefix="OBSERVER")
+            password_input = driver.find_element(By.NAME, DOM.LOGIN.password_input_name)
 
-        member_input.clear()
-        member_input.send_keys(member_number)
-        password_input.clear()
-        password_input.send_keys(password)
+            member_input.clear()
+            member_input.send_keys(member_number)
+            password_input.clear()
+            password_input.send_keys(password)
 
-        current_url = driver.current_url
-        submit_button = driver.find_element(By.CSS_SELECTOR, DOM.LOGIN.submit_button)
-        click_past_overlay(driver, submit_button, log_prefix="OBSERVER")
+            current_url = driver.current_url
+            submit_button = driver.find_element(By.CSS_SELECTOR, DOM.LOGIN.submit_button)
+            click_past_overlay(driver, submit_button, log_prefix="OBSERVER")
 
-        try:
-            wait.until(expected_conditions.url_changes(current_url))
-        except TimeoutException:
-            pass
+            try:
+                wait.until(expected_conditions.url_changes(current_url))
+            except TimeoutException:
+                pass
 
-        url = driver.current_url
-        if "login" not in url.lower() or "home" in url.lower():
-            logger.info("OBSERVER: login successful (url=%s)", url)
-            return True
+            browser.settle_after_login_submit(driver, log_prefix="OBSERVER")
 
-        logger.error("OBSERVER: login failed, still on %s", url)
+            url = driver.current_url
+            if "login" not in url.lower() or "home" in url.lower():
+                logger.info("OBSERVER: login successful (url=%s)", url)
+                return True
+
+            if attempt == 1 and browser.cloudflare_challenge_active(driver):
+                logger.info("OBSERVER: Cloudflare challenge did not clear; retrying once")
+                continue
+            break
+
+        logger.error("OBSERVER: login failed, still on %s", driver.current_url)
         return False
     except (TimeoutException, WebDriverException) as e:
         logger.error("OBSERVER: login error: %s", e)

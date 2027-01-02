@@ -3920,10 +3920,10 @@ class TestOneBrowserAtATime:
     ) -> None:
         """A crashed session must not strand the slot for the next booking."""
         with pytest.raises(RuntimeError):
-            async with booking_service._browser_slot_held("first"):
+            async with booking_service.browser_slot_held("first"):
                 raise RuntimeError("Chrome died")
 
-        async with booking_service._browser_slot_held("second"):
+        async with booking_service.browser_slot_held("second"):
             pass
 
         assert not booking_service._browser_slot.locked()

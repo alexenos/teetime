@@ -110,8 +110,10 @@ resource "google_cloud_run_v2_job" "observer" {
         image = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${local.service_name}/${local.service_name}:latest"
 
         # The image is the booking service's, whose CMD starts uvicorn. The
-        # observer is a batch entry point, so the command is overridden here.
-        command = ["python", "-m", "app.observer"]
+        # observer is a batch entry point, so the command is overridden here -
+        # and a job command replaces the image ENTRYPOINT, so /entrypoint.sh
+        # is named explicitly for the Xvfb its headed Chrome needs.
+        command = ["/entrypoint.sh", "python", "-m", "app.observer"]
 
         resources {
           limits = {

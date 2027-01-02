@@ -39,6 +39,10 @@ RUN echo "Chromium refresh: ${CHROMIUM_REFRESH}" && apt-get update && apt-get in
     libxkbcommon0 \
     libxrandr2 \
     xdg-utils \
+    # Virtual display for headed Chrome: Cloudflare's challenge on
+    # waldengolf.com does not clear for headless Chromium (race report
+    # 2026-12-31), so the browser runs headed on Xvfb instead.
+    xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 # Set ChromeDriver path for Selenium
@@ -53,6 +57,13 @@ RUN poetry config virtualenvs.create false \
     && poetry install --no-interaction --no-ansi --no-root --only main
 
 COPY . .
+
+# ENTRYPOINT rather than a wrapper in CMD: the racer and observer jobs override
+# the command (terraform/racer.tf, terraform/observer.tf), and every consumer
+# still passes through the entrypoint, so Xvfb is up before any of them runs.
+COPY docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]
 
 EXPOSE 8080
 

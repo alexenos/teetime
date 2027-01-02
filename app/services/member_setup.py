@@ -36,7 +36,12 @@ from datetime import UTC, datetime
 from enum import Enum
 
 from app.config import settings
-from app.providers.walden_http_login import LoginOutcome, check_login
+from app.providers.walden_http_login import (
+    LOGIN_REJECTED_MESSAGE,
+    LoginCheck,
+    LoginOutcome,
+    check_login,
+)
 from app.services import pseudonyms
 from app.services.credential_service import credential_service
 from app.services.sms_service import sms_service
@@ -257,6 +262,32 @@ async def submit_login(
         return await _check_and_save(user, user_id, login, password)
 
 
+async def _browser_login_check(login: str, password: str) -> LoginCheck:
+    """The Selenium login as the fallback when direct HTTP cannot answer.
+
+    Returns the same three states the HTTP check does. The provider's own
+    login collapses REJECTED and UNKNOWN into False, so the rejection is read
+    back through ``login_failure_message``, which says which it was.
+    """
+    # Imported here: it pulls in Selenium, which the common HTTP path does not
+    # need (the same reason scripts/probe_http_login.py imports it lazily).
+    from app.providers.walden_provider import WaldenGolfProvider
+    from app.services.booking_service import booking_service
+
+    provider = WaldenGolfProvider(login, password)
+    try:
+        async with booking_service.browser_slot_held("member setup login check"):
+            accepted = await provider.login()
+    except Exception:  # noqa: BLE001 - a browser that cannot start is UNKNOWN, not a crash
+        logger.warning("Browser login check could not run", exc_info=True)
+        return LoginCheck(LoginOutcome.UNKNOWN, "the browser login could not run")
+    if accepted:
+        return LoginCheck(LoginOutcome.ACCEPTED, "signed in via the browser login")
+    if provider.login_failure_message() == LOGIN_REJECTED_MESSAGE:
+        return LoginCheck(LoginOutcome.REJECTED, "Walden showed its login form again with an error")
+    return LoginCheck(LoginOutcome.UNKNOWN, "the browser login did not complete")
+
+
 async def _check_and_save(
     user: dict[str, object], user_id: str, login: str, password: str
 ) -> SubmitResult:
@@ -276,6 +307,12 @@ async def _check_and_save(
     _attempts[user_id].append(now)
 
     check = await check_login(login, password)
+    if check.outcome is LoginOutcome.UNKNOWN:
+        # Cloudflare's managed challenge answers plain HTTP with a 403 page
+        # (live since 2026-12-31), so while it is up every check here is
+        # UNKNOWN. The headed browser can pass the challenge; it is slower,
+        # but only runs when HTTP could not answer at all.
+        check = await _browser_login_check(login, password)
     # No requester ID in these lines: a first-time member has no pseudonym yet,
     # so the log filter (#256) could not hide it.
     logger.info(f"Setup form login check: {check.outcome.value}")
